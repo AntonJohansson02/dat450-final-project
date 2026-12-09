@@ -39,13 +39,18 @@ One or two sentences per decision; how it is implemented belongs in the code.
    3. A separate baseline run on MetaMedQA where Qwen also sees "None of the above" and "I don't know", to measure how often it abstains on its own.
       - Status: decided
    4. Traces are generated on Minerva, Google Colab and our own computers by one script, with the same prompt, model revision and sampling settings everywhere. Each trace records how and where it was made.
-      - Status: proposed
+      - Status: decided
       - Basis: all traces should come from the same generator; the record lets us check this.
-   5. Sampling settings, token limit, precision and inference library (vLLM or Transformers).
-      - Status: open
-      - Note: the Qwen3 model card recommends temperature 0.6, top-p 0.95 and top-k 20 in thinking mode. Colab's T4 GPU has no bfloat16.
+   5. vLLM 0.34.0 in float16, sampling as the Qwen3 model card recommends for thinking mode (temperature 0.6, top-p 0.95, top-k 20, min-p 0), at most 8,192 new tokens.
+      - Status: decided
+      - Basis: the L4 benchmark averaged 1,585 tokens per trace at 1,007 tokens/s, about 22 L4-hours for MedQA train and 6 for both MetaMedQA runs. In the 3,500-trace pilot, which used an earlier prompt, 6 traces (0.17%) hit 8,192 tokens.
+      - Not chosen: Transformers (batches wait for the longest trace), bfloat16 (unavailable on T4) and a 4,096-token cap (cuts 5.6% of pilot traces to save 2.8% of tokens).
    6. Traces cut off at the token limit and answers that cannot be parsed are kept and labelled, not dropped or guessed.
-      - Status: proposed
+      - Status: decided
+   7. Run Qwen a second time with thinking off over the same questions. Both runs use the sampling settings in 3.5 and the same prompt asking only for the "Answer: X" line.
+      - Status: decided
+      - Basis: keeping the prompt and sampling fixed lets us compare accuracy across thinking modes.
+      - Not chosen: the Qwen3 model card's recommended sampling without thinking (temperature 0.7, top-p 0.8).
 
 4. Labels
    1. A trace is correct when its final answer is the gold option.
@@ -78,15 +83,17 @@ One or two sentences per decision; how it is implemented belongs in the code.
 
 8. Storage and environment
    1. Generated data is stored as a Hugging Face dataset, private while the project runs. Every run names the dataset revision it used.
-      - Status: proposed
+      - Status: decided
       - Basis: one shared copy for all machines; a revision pins exactly which data a result came from.
    2. Python environment with uv: pyproject.toml, uv.lock and a fixed Python version.
-      - Status: proposed
+      - Status: decided
       - Not chosen: requirements.txt; conda.
 
 ## Sources
 
 - Project plan: our project description, December 2026.
+- Benchmark: configs/benchmark.toml (100 MedQA training questions, five samples each), run on a Minerva L4, 15 December 2026.
+- Pilot: 700 MedQA training questions on a Minerva L4, 9 December 2026. https://huggingface.co/datasets/dat450-medqa/medqa-qwen3-1.7b-reasoning-trace/tree/941a58bd20da03d7f5e8e1ffde205b4165acc30f/medqa-train
 - Cawley and Talbot, 2010: JMLR 11, 2079–2107.
 - Freyer et al., 2026; Lee et al., 2026; Podolak and Verma, 2025: as cited in the project plan.
 - Griot et al., 2025: the MetaMedQA paper, Nature Communications.

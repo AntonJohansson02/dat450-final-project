@@ -1,0 +1,38 @@
+run_name = "benchmark-no-thinking"
+hf_dataset_repo = ""
+output_dir = "outputs"
+upload_attempts = 3
+upload_retry_seconds = 5
+
+model = "Qwen/Qwen3-1.7B"
+model_revision = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+dtype = "float16"
+max_model_len = 9216
+gpu_memory_utilization = 0.9
+max_num_seqs = 512
+enable_prefix_caching = true
+vllm_use_flashinfer_sampler = "0"
+logprobs_mode = "raw_logprobs"
+
+dataset = "GBaker/MedQA-USMLE-4-options"
+dataset_revision = "0fb93dd23a7339b6dcd27e241cb9b5eca62d4d18"
+split = "train"
+question_count = 100
+questions_per_chunk = 100
+option_letters = ["A", "B", "C", "D"]
+gold_column = "answer_idx"
+
+prompt_template = """Answer the following multiple-choice question. Respond with only "Answer: X", where X is the letter of the correct option.
+
+{question}
+
+{options}"""
+enable_thinking = false
+
+samples_per_question = 5
+temperature = 0.6
+top_p = 0.95
+top_k = 20
+min_p = 0.0
+max_tokens = 8192
+seed = 0
