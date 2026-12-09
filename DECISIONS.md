@@ -28,8 +28,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
    3. Overlap between the MedQA questions we train on and MetaMedQA.
       - Status: open
       - Note: MetaMedQA is built from MedQA questions (Griot et al., 2025); which split, and whether any overlap remains, is to be checked.
-   4. Which copy of each dataset we load (source and revision), and whether its license lets us publish question text.
-      - Status: open
+   4. MedQA is loaded from GBaker/MedQA-USMLE-4-options and MetaMedQA from maximegmd/MetaMedQA, each at a fixed revision. When publishing questions, credit the source, link to CC BY 4.0 and indicate any changes.
+      - Status: decided
+      - Basis: both copies are CC BY 4.0 and the original MedQA is MIT (dataset cards; MedQA repository).
 
 3. Generation
    1. Five sampled answers per question.
@@ -82,9 +83,11 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Status: decided
 
 8. Storage and environment
-   1. Generated data is stored as a Hugging Face dataset, private while the project runs. Every run names the dataset revision it used.
+   1. Generated data is stored as a public Hugging Face dataset whose card credits MedQA and MetaMedQA. Every run names the dataset revision it used.
       - Status: decided
-      - Basis: one shared copy for all machines; a revision pins exactly which data a result came from.
+      - Basis: one shared copy for all machines; a revision pins exactly which data a result came from. Hugging Face shows private datasets in its viewer only on paid plans.
+      - Not chosen: a private dataset, which we could not browse.
+      - Note: public answers to MetaMedQA questions can end up in other models' training data.
    2. Python environment with uv: pyproject.toml, uv.lock and a fixed Python version.
       - Status: decided
       - Not chosen: requirements.txt; conda.
@@ -98,3 +101,6 @@ One or two sentences per decision; how it is implemented belongs in the code.
 - Freyer et al., 2026; Lee et al., 2026; Podolak and Verma, 2025: as cited in the project plan.
 - Griot et al., 2025: the MetaMedQA paper, Nature Communications.
 - Qwen3-1.7B model card: https://huggingface.co/Qwen/Qwen3-1.7B
+- Dataset cards: https://huggingface.co/datasets/GBaker/MedQA-USMLE-4-options and https://huggingface.co/datasets/maximegmd/MetaMedQA; MedQA repository: https://github.com/jind11/MedQA
+- CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+- Hugging Face dataset viewer: https://huggingface.co/docs/hub/datasets-viewer
