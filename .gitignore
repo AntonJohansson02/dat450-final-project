@@ -9,6 +9,7 @@ __pycache__/
 
 data/
 outputs/
+generate_*.out
 *.safetensors
 *.pt
 *.pth
