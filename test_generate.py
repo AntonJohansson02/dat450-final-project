@@ -24,6 +24,13 @@ class SamplingTests(unittest.TestCase):
         expected = dict(thinking, run_name="benchmark-no-thinking", enable_thinking=False)
         self.assertEqual(read_config("benchmark-no-thinking"), expected)
 
+    def test_training_configs(self) -> None:
+        thinking = read_config("medqa-train")
+        self.assertTrue(thinking["enable_thinking"])
+        self.assertEqual(thinking["prompt_template"], read_config("benchmark")["prompt_template"])
+        expected = dict(thinking, run_name="medqa-train-no-thinking", enable_thinking=False, questions_per_chunk=1000)
+        self.assertEqual(read_config("medqa-train-no-thinking"), expected)
+
     def test_seed_ranges_do_not_overlap(self) -> None:
         config = {"seed": 17, "samples_per_question": 5}
         self.assertEqual(generate.question_seed(config, 0), 17)
