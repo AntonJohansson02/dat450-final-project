@@ -1,0 +1,17 @@
+__pycache__/
+*.py[oc]
+.venv/
+.env
+.claude/settings.local.json
+
+*.ipynb
+.ipynb_checkpoints/
+
+data/
+outputs/
+*.safetensors
+*.pt
+*.pth
+*.bin
+
+.DS_Store
