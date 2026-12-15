@@ -1,3 +1,5 @@
+import statistics
+
 import labels
 
 
@@ -23,4 +25,13 @@ def agreement_scores(
             continue
         question_answers = answers_by_question[record["question_index"]]
         scores.append(question_answers.count(answer) / samples_per_question)
+    return scores
+
+
+def mean_logprob_scores(records: list[dict]) -> list[float]:
+    scores = []
+    for record in records:
+        if not record["output_logprobs"]:
+            raise ValueError("Trace without output tokens")
+        scores.append(statistics.mean(record["output_logprobs"]))
     return scores
