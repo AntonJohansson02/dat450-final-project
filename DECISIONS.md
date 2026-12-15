@@ -23,7 +23,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
    1. Train on MedQA (about 10,000 questions), test on MetaMedQA (about 1,300 questions).
       - Status: decided
    2. MetaMedQA is used only for the final evaluation. Thresholds and other settings are chosen on a held-out part of MedQA.
-      - Status: proposed
+      - Status: decided
       - Basis: tuning on the test set overstates results (Cawley and Talbot, 2010).
    3. Overlap between the MedQA questions we train on and MetaMedQA.
       - Status: open
@@ -31,6 +31,11 @@ One or two sentences per decision; how it is implemented belongs in the code.
    4. MedQA is loaded from GBaker/MedQA-USMLE-4-options and MetaMedQA from maximegmd/MetaMedQA, each at a fixed revision. When publishing questions, credit the source, link to CC BY 4.0 and indicate any changes.
       - Status: decided
       - Basis: both copies are CC BY 4.0 and the original MedQA is MIT (dataset cards; MedQA repository).
+   5. Hold out 20% of the MedQA training questions for validation, with all five traces of a question on the same side.
+      - Status: decided
+      - Basis: a threshold is judged only on the traces it lets through, which at half coverage is about 1,000 questions (Geifman and El-Yaniv, 2017).
+      - Not chosen: 10%, which leaves about 500 questions at half coverage; 30%, which takes training data without a clear gain.
+      - Note: two MedQA questions appear twice (rows 855/7255, 7292/8021) and are not kept together: at most 2 of about 10,000 questions are on both sides.
 
 3. Generation
    1. Five sampled answers per question.
@@ -92,6 +97,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
    2. Python environment with uv: pyproject.toml, uv.lock and a fixed Python version.
       - Status: decided
       - Not chosen: requirements.txt; conda.
+   3. scikit-learn for the split.
+      - Status: decided
+      - Basis: a tested library replaces hand-written code.
 
 ## Sources
 
@@ -99,6 +107,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
 - Benchmark: configs/benchmark.toml (100 MedQA training questions, five samples each), run on a Minerva L4, 15 December 2026.
 - Pilot: 700 MedQA training questions on a Minerva L4, 9 December 2026. https://huggingface.co/datasets/dat450-medqa/medqa-qwen3-1.7b-reasoning-trace/tree/941a58bd20da03d7f5e8e1ffde205b4165acc30f/medqa-train
 - Cawley and Talbot, 2010: JMLR 11, 2079–2107.
+- Geifman and El-Yaniv, 2017: Selective Classification for Deep Neural Networks, NeurIPS. https://arxiv.org/abs/1705.08500
 - Freyer et al., 2026; Lee et al., 2026; Podolak and Verma, 2025: as cited in the project plan.
 - Griot et al., 2025: the MetaMedQA paper, Nature Communications.
 - Qwen3-1.7B model card: https://huggingface.co/Qwen/Qwen3-1.7B
