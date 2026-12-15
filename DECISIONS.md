@@ -86,6 +86,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
 6. Baselines
    1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words.
       - Status: decided
+      - Note: token probabilities are the average raw log probability (before temperature, top-p and top-k) over the whole output, truncated traces included. The answer letter's probability is not used: with thinking it is above 99% in 98% of traces and separates right from wrong answers worse than the average log probability (AUROC 0.56 against 0.62, full MedQA run).
 
 7. Evaluation
    1. Risk–coverage curves (wrong answers that get through and correct answers held back, at each threshold) and AUROC.

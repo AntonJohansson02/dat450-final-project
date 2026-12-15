@@ -39,3 +39,17 @@ class AgreementTests(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             baselines.agreement_scores(records, self.letters, False, 2)
+
+
+class MeanLogprobTests(unittest.TestCase):
+    def test_average_over_output_tokens(self) -> None:
+        records = [
+            {"output_logprobs": [-0.5, -1.5]},
+            {"output_logprobs": [-0.25, -0.25, -0.25, -0.25]},
+        ]
+        scores = baselines.mean_logprob_scores(records)
+        self.assertEqual(scores, [-1.0, -0.25])
+
+    def test_empty_trace_fails(self) -> None:
+        with self.assertRaises(ValueError):
+            baselines.mean_logprob_scores([{"output_logprobs": []}])
