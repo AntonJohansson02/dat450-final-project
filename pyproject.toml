@@ -5,9 +5,10 @@ requires-python = "==3.12.*"
 dependencies = [
     "datasets",
     "huggingface-hub",
+    "scikit-learn",
     "vllm==0.34.0",
 ]
 
 [tool.uv]
-environments = ["sys_platform == 'linux'"]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 python-preference = "only-managed"
