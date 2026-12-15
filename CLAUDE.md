@@ -28,6 +28,7 @@ DAT450 final project, Chalmers, December 2026 to January 2027; deadlines are in 
 
 - Every commit lands on main as it is, so each one is clean and complete, and tests pass on every commit, not only the last.
 - The title says what the commit adds or changes: "Add answer parser". A short body says what it does and ends with the decisions it follows, e.g. "Decisions: 3.5, 3.6."
+- Review changes are pushed as fixup commits (`git commit --fixup <commit>`), so the reviewer sees what changed. After approval the author squashes them (`git rebase --autosquash origin/main`) before merging. No fixup or "address feedback" commits on main.
 
 ## Writing
 
