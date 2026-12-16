@@ -52,6 +52,14 @@ class ReadRunTests(unittest.TestCase):
             allow_patterns="test-run/*",
         )
 
+    def test_chunks_are_read_and_checked_one_at_a_time(self) -> None:
+        write_chunk(self.run_dir, "chunk-00000.jsonl", [0, 1])
+        write_chunk(self.run_dir, "chunk-00001.jsonl", [2, 2])
+        _, chunks = traces.read_chunks("org/repo", "abc123", "test-run")
+        self.assertEqual(len(next(chunks)), 4)
+        with self.assertRaises(ValueError):
+            next(chunks)
+
     def test_missing_chunk_fails(self) -> None:
         write_chunk(self.run_dir, "chunk-00000.jsonl", [0, 1])
         with self.assertRaises(FileNotFoundError):
