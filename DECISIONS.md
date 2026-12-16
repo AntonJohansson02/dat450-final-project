@@ -15,9 +15,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
    2. Main question: does Kev spot Qwen's wrong answers better than the baselines in 6?
       - Status: decided
       - Basis: a separate model can read uncertainty from a reasoning trace (Podolak and Verma, 2025).
-   3. As a secondary check, score the same traces again using only the first half of the reasoning (in Kev tokens). Compare within-question AUROC with the full-trace result without retraining Kev.
+   3. If time allows: Kev predicting from the first half of the trace.
       - Status: decided
-      - Basis: Lee et al. (2026) found predictive signals in partial traces. Inspired by Richard Johansson's DAT450 lecture (16 December 2026, slides 14 and 23), we test how much Kev can predict without seeing the ending, even though the answer may appear earlier.
+      - Basis: Lee et al. (2026) predicted correctness from partial traces. Richard Johansson's warning that a probe may solve the task itself (DAT450, slide 14) prompted us to ask whether Kev needs the ending.
 
 2. Datasets
    1. Train on MedQA (about 10,000 questions), test on MetaMedQA (about 1,300 questions).
