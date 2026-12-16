@@ -64,8 +64,12 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Status: decided
    2. A MetaMedQA question whose answer is "None of the above" or "I don't know" has no correct option among A–D: every answer to it is wrong, and the right outcome is "I don't know".
       - Status: decided
-   3. Whether traces without a parsed answer count as wrong or are left out.
-      - Status: open
+   3. A trace without an answer the parser can read counts as wrong. Accuracy over the traces that have an answer is reported next to it.
+      - Status: decided
+      - Basis: every question keeps its five traces. Our PA4 evaluation (DAT450, programming assignment 4) reported accuracy the same way.
+      - Not chosen: leaving these traces out, because that removes the longest traces.
+      - Note: an answer is read only from a line "Answer: X" that ends with the letter. In the full MedQA runs this leaves 20 finished traces with thinking and 163 without thinking with no answer.
+      - Not chosen: reading the first letter of "Answer: C and D", which is guessing (3.6).
 
 5. Kev
    1. Kev is fine-tuned to predict the probability that Qwen's answer is correct, from the question, options, reasoning and answer. Below a threshold the system answers "I don't know the answer to this question".
