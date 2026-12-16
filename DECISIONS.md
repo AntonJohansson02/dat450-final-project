@@ -87,6 +87,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
    1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words.
       - Status: decided
       - Note: token probabilities are the average raw log probability (before temperature, top-p and top-k) over the whole output, truncated traces included. The answer letter's probability is not used: with thinking it is above 99% in 98% of traces and separates right from wrong answers worse than the average log probability (AUROC 0.56 against 0.62, full MedQA run).
+      - Note: the length and hedging rule is a logistic regression on a trace's output tokens and its count of six hedge words in the thinking text (maybe, perhaps, possibly, considering, however, or; Devic et al., 2025), fitted on the training questions.
 
 7. Evaluation
    1. Risk–coverage curves (wrong answers that get through and correct answers held back, at each threshold) and AUROC.
@@ -113,6 +114,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
 - Benchmark: configs/benchmark.toml (100 MedQA training questions, five samples each), run on a Minerva L4, 15 December 2026.
 - Pilot: 700 MedQA training questions on a Minerva L4, 9 December 2026. https://huggingface.co/datasets/dat450-medqa/medqa-qwen3-1.7b-reasoning-trace/tree/941a58bd20da03d7f5e8e1ffde205b4165acc30f/medqa-train
 - Cawley and Talbot, 2010: JMLR 11, 2079–2107.
+- Devic et al., 2025: Trace Length is a Simple Uncertainty Signal in Reasoning Models, arXiv preprint.
 - Geifman and El-Yaniv, 2017: Selective Classification for Deep Neural Networks, NeurIPS. https://arxiv.org/abs/1705.08500
 - Lee et al., 2022: Deduplicating Training Data Makes Language Models Better, ACL. https://arxiv.org/abs/2107.06499
 - Freyer et al., 2026; Lee et al., 2026; Podolak and Verma, 2025: as cited in the project plan.

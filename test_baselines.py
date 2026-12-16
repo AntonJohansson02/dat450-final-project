@@ -53,3 +53,30 @@ class MeanLogprobTests(unittest.TestCase):
     def test_empty_trace_fails(self) -> None:
         with self.assertRaises(ValueError):
             baselines.mean_logprob_scores([{"output_logprobs": []}])
+
+
+def make_trace(output_tokens: int, thinking: str) -> dict:
+    return {
+        "output_tokens": output_tokens,
+        "output": f"<think>{thinking}</think>\n\nAnswer: A",
+    }
+
+
+class LengthAndHedgeTests(unittest.TestCase):
+    def test_features_count_tokens_and_hedge_words(self) -> None:
+        record = make_trace(40, "Maybe B, or perhaps C. However, possibly D.")
+        self.assertEqual(baselines.length_and_hedge_features(record), [40.0, 5.0])
+
+    def test_hedge_words_are_whole_words_in_the_thinking_only(self) -> None:
+        record = make_trace(12, "For this organ the answer is B.")
+        record["output"] += "\nMaybe"
+        self.assertEqual(baselines.length_and_hedge_features(record), [12.0, 0.0])
+
+    def test_short_plain_traces_score_higher_when_they_are_right(self) -> None:
+        short = make_trace(100, "It is B.")
+        long = make_trace(900, "Maybe B, or perhaps C. However, possibly D.")
+        training = [short, short, short, long, long, long]
+        training_labels = [True, True, True, False, False, False]
+        scores = baselines.length_and_hedge_scores(training, training_labels, [short, long])
+        self.assertGreater(scores[0], 0.5)
+        self.assertLess(scores[1], 0.5)

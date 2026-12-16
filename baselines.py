@@ -1,6 +1,13 @@
+import re
 import statistics
 
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
 import labels
+
+HEDGE_WORDS = ["maybe", "perhaps", "possibly", "considering", "however", "or"]
 
 
 def agreement_scores(
@@ -35,3 +42,35 @@ def mean_logprob_scores(records: list[dict]) -> list[float]:
             raise ValueError("Trace without output tokens")
         scores.append(statistics.mean(record["output_logprobs"]))
     return scores
+
+
+def thinking_text(record: dict) -> str:
+    return record["output"].split("</think>")[0].replace("<think>", "")
+
+
+def length_and_hedge_features(record: dict) -> list[float]:
+    words = re.findall(r"\w+", thinking_text(record).lower())
+    hedge_count = 0
+    for word in words:
+        if word in HEDGE_WORDS:
+            hedge_count += 1
+    return [float(record["output_tokens"]), float(hedge_count)]
+
+
+def length_and_hedge_scores(
+    training_records: list[dict],
+    training_labels: list[bool],
+    records: list[dict],
+) -> list[float]:
+    training_features = []
+    for record in training_records:
+        training_features.append(length_and_hedge_features(record))
+    features = []
+    for record in records:
+        features.append(length_and_hedge_features(record))
+    model = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(C=1.0, max_iter=1000),
+    )
+    model.fit(training_features, training_labels)
+    return model.predict_proba(features)[:, 1].tolist()
