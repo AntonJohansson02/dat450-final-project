@@ -16,3 +16,5 @@ generate_*.out
 *.bin
 
 .DS_Store
+
+/report/

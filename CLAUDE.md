@@ -52,3 +52,12 @@ DAT450 final project, Chalmers, December 2026 to January 2027; deadlines are in 
 
 - No datasets, generated traces, checkpoints or outputs in git, not even on a branch. Small result tables and figures for the report may be committed.
 - Nothing is dropped or corrected silently: every exclusion or fix is counted and reported.
+
+## Report
+
+- Overleaf holds the shared report. In the main checkout, clone it once into `report/`. Leave it out of branch worktrees.
+- Copy the Git URL from the Overleaf project and run `git clone <overleaf-git-url> report`. When prompted, use `git` as the username and a personal Git token from Overleaf Account Settings as the password.
+- Agree who edits each section and pause browser edits to that section during local work. Use one `.tex` file per section under `report/sections/` and one sentence per line.
+- From the main checkout, run `git -C report pull --rebase` before editing. Review and commit changes in `report/`, then repeat the pull before pushing. Stop on conflicts.
+- Avoid Git pushes during review in Overleaf. A push can move or erase comments and tracked changes.
+- Assistants push to Overleaf only when asked. Never force-push to Overleaf.
