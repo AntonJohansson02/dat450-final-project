@@ -20,3 +20,35 @@ def parse_answer(record: dict, option_letters: list[str], thinking: bool) -> str
     if match is None:
         return None
     return match.group(1)
+
+
+def is_correct(record: dict, option_letters: list[str], thinking: bool) -> bool:
+    return parse_answer(record, option_letters, thinking) == record["gold"]
+
+
+def accuracy_summary(
+    records: list[dict],
+    option_letters: list[str],
+    thinking: bool,
+) -> dict:
+    truncated = 0
+    parsed = 0
+    correct = 0
+    for record in records:
+        if record["finish_reason"] == "length":
+            truncated += 1
+        answer = parse_answer(record, option_letters, thinking)
+        if answer is None:
+            continue
+        parsed += 1
+        if answer == record["gold"]:
+            correct += 1
+    if parsed == 0:
+        raise ValueError("No parsed answers")
+    return {
+        "traces": len(records),
+        "truncated": truncated,
+        "parsed": parsed,
+        "accuracy": correct / len(records),
+        "parsed_accuracy": correct / parsed,
+    }

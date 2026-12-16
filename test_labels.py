@@ -43,3 +43,43 @@ class ParseAnswerTests(unittest.TestCase):
     def test_no_answer_line(self) -> None:
         record = {"finish_reason": "stop", "output": "C. Some option text"}
         self.assertIsNone(labels.parse_answer(record, self.letters, False))
+
+
+class LabelTests(unittest.TestCase):
+    letters = ["A", "B", "C", "D"]
+
+    def test_correct_and_wrong(self) -> None:
+        record = {"finish_reason": "stop", "output": "Answer: B", "gold": "B"}
+        self.assertTrue(labels.is_correct(record, self.letters, False))
+        record["gold"] = "C"
+        self.assertFalse(labels.is_correct(record, self.letters, False))
+
+    def test_unparsed_is_wrong(self) -> None:
+        record = {"finish_reason": "length", "output": "<think>Answer: B", "gold": "B"}
+        self.assertFalse(labels.is_correct(record, self.letters, True))
+
+    def test_no_correct_option_is_wrong(self) -> None:
+        record = {"finish_reason": "stop", "output": "Answer: A", "gold": "E"}
+        self.assertFalse(labels.is_correct(record, self.letters, False))
+
+    def test_accuracy_summary(self) -> None:
+        records = [
+            {"finish_reason": "stop", "output": "Answer: A", "gold": "A"},
+            {"finish_reason": "stop", "output": "Answer: B", "gold": "A"},
+            {"finish_reason": "stop", "output": "A. Some option text", "gold": "A"},
+            {"finish_reason": "length", "output": "Answer: A", "gold": "A"},
+        ]
+        summary = labels.accuracy_summary(records, self.letters, False)
+        expected = {
+            "traces": 4,
+            "truncated": 1,
+            "parsed": 2,
+            "accuracy": 0.25,
+            "parsed_accuracy": 0.5,
+        }
+        self.assertEqual(summary, expected)
+
+    def test_no_parsed_answers_fails(self) -> None:
+        records = [{"finish_reason": "length", "output": "<think>", "gold": "A"}]
+        with self.assertRaises(ValueError):
+            labels.accuracy_summary(records, self.letters, True)
