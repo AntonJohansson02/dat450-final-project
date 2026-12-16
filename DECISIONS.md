@@ -37,8 +37,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Status: decided
    2. Qwen sees options A–D only, in both training and test data.
       - Status: decided
-   3. A separate baseline run on MetaMedQA where Qwen also sees "None of the above" and "I don't know", to measure how often it abstains on its own.
+   3. In a separate MetaMedQA run with thinking on, Qwen also sees "None of the above" and "I don't know or cannot answer" to measure how often it abstains on its own.
       - Status: decided
+      - Note: at question index 1198 (zero-based), we keep option F as "AR" instead of "I don't know or cannot answer" and report the exception.
    4. Traces are generated on Minerva, Google Colab and our own computers by one script, with the same prompt, model revision and sampling settings everywhere. Each trace records how and where it was made.
       - Status: decided
       - Basis: all traces should come from the same generator; the record lets us check this.
