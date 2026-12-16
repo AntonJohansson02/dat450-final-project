@@ -23,3 +23,45 @@ class SplitTests(unittest.TestCase):
     def test_duplicate_indices_fail(self) -> None:
         with self.assertRaises(ValueError):
             split.split_questions([0, 1, 1, 2], 0.2, 0)
+
+
+class OverlapTests(unittest.TestCase):
+    def test_removed_validation_question_cannot_exclude_training(self) -> None:
+        questions = ["a b c d e", "a b c d e f"]
+        test = ["b c d e f"]
+        training, validation = split.remove_overlap(questions, test, [0], [1], 0.5)
+        self.assertEqual(training, [0])
+        self.assertEqual(validation, [])
+
+    def test_exact_cutoff_excludes_question(self) -> None:
+        # Three shared 5-grams out of ten distinct 5-grams.
+        questions = ["a b c d e f g h i j", "a b c d e f g h i j k"]
+        test = ["d e f g h i j l m n o"]
+        training, validation = split.remove_overlap(questions, test, [1, 0], [], 0.30)
+        self.assertEqual(training, [1])
+        self.assertEqual(validation, [])
+
+    def test_repeated_five_gram_counts_once(self) -> None:
+        questions = ["a b c d e a b c d e"]
+        training, _ = split.remove_overlap(questions, ["a b c d e"], [0], [], 0.5)
+        self.assertEqual(training, [0])
+
+    def test_ignores_case_and_punctuation(self) -> None:
+        questions = ["A b, c d e", "a b c d e", "f g h i j"]
+        training, validation = split.remove_overlap(questions, ["f g h i j"], [0, 2], [1], 1.0)
+        self.assertEqual(training, [])
+        self.assertEqual(validation, [1])
+
+    def test_keeps_split_order_and_original_indices(self) -> None:
+        questions = ["a b c d e", "b c d e f", "c d e f g", "d e f g h"]
+        training = [3, 0, 2]
+        validation = [1]
+        kept = split.remove_overlap(questions, ["a b c d e"], training, validation, 1.0)
+        self.assertEqual(kept, ([3, 2], [1]))
+        self.assertEqual(training, [3, 0, 2])
+        self.assertEqual(validation, [1])
+
+    def test_invalid_cutoff_fails(self) -> None:
+        for cutoff in [0, 1.1]:
+            with self.assertRaises(ValueError):
+                split.remove_overlap(["a b c d e"], ["f g h i j"], [0], [], cutoff)
