@@ -28,6 +28,18 @@ The two-hour job stops starting chunks after 100 minutes. The remaining 20 minut
 
 `output_token_ids` and `output_logprobs` cover every sampled token, including any stop token. Each row of `option_logprobs` holds the raw log probabilities of the space-prefixed letters in config order for one output token. With thinking on, the rows start after `</think>` and are empty if that delimiter is missing. With thinking off, they start at the first output token. Truncated outputs have an empty table in both modes.
 
+## Evaluating on MedQA
+
+Run `python evaluate.py configs/evaluate-validation.toml` in the project environment, or use this CPU-only command without installing vLLM.
+
+```
+uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-learn==1.10.0 --with numpy==2.3.5 --with datasets==5.2.0 python evaluate.py configs/evaluate-validation.toml
+```
+
+The thinking comparison uses all MedQA training questions. Reader scores use the validation questions after overlap removal. The script saves `results.json` and the config in `output_dir`.
+
+For each Kev model, add a name and JSONL path under `[kev_scores]`, for example `untrained = "outputs/untrained.jsonl"`. Each validation trace needs one row with `question_index`, `sample_index` and a finite `score` (higher predicts correct). The script compares every other Kev model with `untrained` when supplied.
+
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 
 Coding assistants are used in this project; every change is reviewed and committed by one of us.

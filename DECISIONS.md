@@ -123,6 +123,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
    4. Question 1: accuracy with thinking on and off on the test questions, the difference with a 95% bootstrap interval over questions, and how many questions reasoning helps and how many it hurts. Questions that change by at least three answers of five are counted separately. The MedQA questions are reported as support.
       - Status: decided
       - Basis: a change of one or two answers of five can be sampling noise.
+   5. Best-of-five accuracy is reported next to the AUROCs: the accuracy when the highest-scored of a question's five answers is selected, averaged over ties.
+      - Status: decided
+      - Basis: it shows in accuracy what a score gains by choosing among Qwen's answers.
 
 8. Storage and environment
    1. Generated data is stored as a public Hugging Face dataset whose card credits MedQA and MetaMedQA. Every run names the dataset revision it used.
@@ -133,7 +136,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
    2. Python environment with uv: pyproject.toml, uv.lock and a fixed Python version.
       - Status: decided
       - Not chosen: requirements.txt; conda.
-   3. scikit-learn for the split and word 5-grams.
+   3. scikit-learn for the split, word 5-grams and AUROC, and NumPy for the bootstrap.
       - Status: decided
       - Basis: a tested library replaces hand-written code.
 
