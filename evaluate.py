@@ -1,0 +1,321 @@
+import argparse
+import json
+import math
+import tomllib
+from pathlib import Path
+
+import numpy as np
+from datasets import load_dataset
+from sklearn.metrics import roc_auc_score
+
+import baselines
+import labels
+import split
+import traces
+
+
+def question_draws(count: int, config: dict) -> np.ndarray:
+    if config["bootstrap_draws"] < 1 or not 0 < config["confidence"] < 1:
+        raise ValueError("Expected positive bootstrap draws and confidence in (0, 1)")
+    rng = np.random.default_rng(config["bootstrap_seed"])
+    draws = rng.integers(count, size=(config["bootstrap_draws"] + 1, count), dtype=np.int32)
+    # Row zero gives the observed estimate in the same calculation as the resamples.
+    draws[0] = np.arange(count)
+    return draws
+
+
+def interval(values: np.ndarray, confidence: float) -> dict:
+    samples = values[1:]
+    valid = samples[np.isfinite(samples)]
+    tail = (1 - confidence) / 2
+    bounds = np.quantile(valid, [tail, 1 - tail]).tolist() if len(valid) else None
+    return {
+        "estimate": float(values[0]) if np.isfinite(values[0]) else None,
+        "interval": bounds,
+        "undefined_draws": len(samples) - len(valid),
+    }
+
+
+def ratio(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
+    result = np.full(len(numerator), np.nan)
+    return np.divide(numerator, denominator, where=denominator > 0, out=result)
+
+
+def thinking_comparison(on: list[dict], off: list[dict], run: dict, config: dict) -> dict:
+    count = run["question_count"]
+    samples = run["samples_per_question"]
+    draws = question_draws(count, config)
+    correct = {}
+    accuracy = {}
+    parsed_accuracy = {}
+    result = {"questions": count}
+    for mode, records, thinking in [("thinking", on, True), ("no_thinking", off, False)]:
+        answers = [labels.parse_answer(row, run["option_letters"], thinking) for row in records]
+        right = [answer == row["gold"] for answer, row in zip(answers, records, strict=True)]
+        parsed = [answer is not None for answer in answers]
+        correct[mode] = np.array(right).reshape(count, -1).sum(axis=1)
+        readable = np.array(parsed).reshape(count, -1).sum(axis=1)
+        total_right = correct[mode][draws].sum(axis=1)
+        accuracy[mode] = total_right / len(records)
+        parsed_accuracy[mode] = ratio(total_right, readable[draws].sum(axis=1))
+        same_answer = 0
+        for start in range(0, len(answers), samples):
+            question_answers = answers[start : start + samples]
+            if None not in question_answers and len(set(question_answers)) == 1:
+                same_answer += 1
+        by_correct = np.bincount(correct[mode], minlength=samples + 1).tolist()
+        result[mode] = {
+            "traces": len(records),
+            "unparsed": answers.count(None),
+            "truncated": sum(row["finish_reason"] == "length" for row in records),
+            "mean_output_tokens": sum(row["output_tokens"] for row in records) / len(records),
+            "accuracy": interval(accuracy[mode], config["confidence"]),
+            "parsed_accuracy": interval(parsed_accuracy[mode], config["confidence"]),
+            "same_answer": same_answer,
+            "questions_by_correct_answers": by_correct,
+            "mixed": sum(by_correct[1:-1]),
+            "any_right": sum(by_correct[1:]),
+        }
+
+    change = correct["thinking"] - correct["no_thinking"]
+    result["better"] = int(np.count_nonzero(change > 0))
+    result["worse"] = int(np.count_nonzero(change < 0))
+    result["same"] = int(np.count_nonzero(change == 0))
+    result["better_by_at_least_three"] = int(np.count_nonzero(change >= 3))
+    result["worse_by_at_least_three"] = int(np.count_nonzero(change <= -3))
+    all_wrong_before = correct["no_thinking"] == 0
+    all_right_before = correct["no_thinking"] == samples
+    result["all_wrong_to_some_right"] = int(np.count_nonzero(all_wrong_before & (correct["thinking"] > 0)))
+    result["all_right_to_some_wrong"] = int(np.count_nonzero(all_right_before & (correct["thinking"] < samples)))
+    result["difference"] = interval(accuracy["thinking"] - accuracy["no_thinking"], config["confidence"])
+    result["parsed_difference"] = interval(
+        parsed_accuracy["thinking"] - parsed_accuracy["no_thinking"], config["confidence"]
+    )
+    return result
+
+
+def reader_scores(correct: np.ndarray, scores: np.ndarray, draws: np.ndarray) -> dict:
+    best = scores == scores.max(axis=1, keepdims=True)
+    credit = (best & correct).sum(axis=1) / best.sum(axis=1)
+
+    mixed = correct.any(axis=1) & ~correct.all(axis=1)
+    within = np.zeros(len(correct))
+    for question in np.flatnonzero(mixed):
+        within[question] = roc_auc_score(correct[question], scores[question])
+    within_draws = ratio(within[draws].sum(axis=1), mixed[draws].sum(axis=1))
+
+    overall = np.full(len(draws), np.nan)
+    for index, questions in enumerate(draws):
+        truth = correct[questions].ravel()
+        if truth.any() and not truth.all():
+            overall[index] = roc_auc_score(truth, scores[questions].ravel())
+    return {
+        "within_auroc": within_draws,
+        "overall_auroc": overall,
+        "best_of_five": credit[draws].mean(axis=1),
+    }
+
+
+def reader_comparison(correct: np.ndarray, references: dict, kev: dict, config: dict) -> dict:
+    draws = question_draws(len(correct), config)
+    confidence = config["confidence"]
+    all_right = correct.all(axis=1)
+    all_wrong = ~correct.any(axis=1)
+    result = {
+        "questions": len(correct),
+        "all_right": int(all_right.sum()),
+        "all_wrong": int(all_wrong.sum()),
+        "mixed": int((~all_right & ~all_wrong).sum()),
+        "random": interval(correct.mean(axis=1)[draws].mean(axis=1), confidence),
+        "perfect": interval((~all_wrong)[draws].mean(axis=1), confidence),
+        "methods": {},
+        "differences": [],
+    }
+    methods = {}
+    for name, scores in (references | kev).items():
+        values = reader_scores(correct, np.array(scores).reshape(correct.shape), draws)
+        methods[name] = values
+        result["methods"][name] = {key: interval(value, confidence) for key, value in values.items()}
+
+    previous_tuned = []
+    for name in kev:
+        comparisons = list(references)
+        if name != "untrained":
+            if "untrained" in kev:
+                comparisons.append("untrained")
+            comparisons.extend(previous_tuned)
+            previous_tuned.append(name)
+        for other in comparisons:
+            difference = {"method": name, "reference": other}
+            for key, value in methods[name].items():
+                difference[key] = interval(value - methods[other][key], confidence)
+            result["differences"].append(difference)
+    return result
+
+
+def trace_key(row: dict) -> tuple[int, int]:
+    return row["question_index"], row["sample_index"]
+
+
+def read_kev_scores(path: Path, records: list[dict]) -> list[float]:
+    scores = {}
+    with path.open(encoding="utf-8") as file:
+        for line_number, line in enumerate(file, start=1):
+            row = json.loads(line)
+            if not isinstance(row, dict) or not {"question_index", "sample_index", "score"} <= row.keys():
+                raise ValueError(f"{path}:{line_number} missing Kev fields")
+            key = trace_key(row)
+            if any(type(index) is not int for index in key):
+                raise ValueError(f"{path}:{line_number} invalid trace indices")
+            if key in scores:
+                raise ValueError(f"{path} duplicate Kev score for {key}")
+            score = row["score"]
+            if type(score) not in (int, float) or not math.isfinite(score):
+                raise ValueError(f"{path}:{line_number} expected a finite Kev score")
+            scores[key] = score
+    if scores.keys() != {trace_key(row) for row in records}:
+        raise ValueError(f"{path} missing or unexpected Kev scores")
+    return [scores[trace_key(row)] for row in records]
+
+
+def validation_split(questions: list[str], config: dict) -> tuple[set[int], set[int], dict]:
+    metamedqa = load_dataset(
+        config["metamedqa_dataset"], revision=config["metamedqa_revision"], split=config["metamedqa_split"]
+    )
+    test_questions = list(metamedqa["question"])
+    training, validation = split.split_questions(
+        list(range(len(questions))), config["validation_share"], config["split_seed"]
+    )
+    kept_training, kept_validation = split.remove_overlap(
+        questions, test_questions, training, validation, config["overlap_cutoff"]
+    )
+    counts = {
+        "training": len(kept_training),
+        "validation": len(kept_validation),
+        "removed_training": len(training) - len(kept_training),
+        "removed_validation": len(validation) - len(kept_validation),
+    }
+    return set(kept_training), set(kept_validation), counts
+
+
+def read_medqa(config: dict, thinking: bool, validation: set[int]) -> tuple[dict, list[dict]]:
+    name = config["thinking_run"] if thinking else config["no_thinking_run"]
+    if name not in ("medqa-train", "medqa-train-no-thinking"):
+        raise ValueError("Validation reads only MedQA training runs")
+    run, chunks = traces.read_chunks(config["trace_dataset"], config["trace_revision"], name)
+    if run["enable_thinking"] != thinking or run["samples_per_question"] != 5:
+        raise ValueError(f"Unexpected thinking mode or sample count in {name}")
+    records = []
+    for chunk in chunks:
+        selected = [row for row in chunk if row["question_index"] in validation]
+        for row, score in zip(selected, baselines.mean_logprob_scores(selected), strict=True):
+            row["mean_logprob"] = score
+        for row in chunk:
+            del row["output_token_ids"], row["output_logprobs"], row["option_logprobs"]
+        records.extend(chunk)
+    records.sort(key=trace_key)
+    return run, records
+
+
+def evaluate(config: dict) -> dict:
+    run, off = read_medqa(config, False, set())
+    questions = [row["question"] for row in off if row["sample_index"] == 0]
+    training, validation, counts = validation_split(questions, config)
+    thinking_run, on = read_medqa(config, True, validation)
+    if thinking_run["option_letters"] != run["option_letters"]:
+        raise ValueError("Mismatched option letters")
+    paired_fields = ("question_index", "sample_index", "question", "options", "gold")
+    for first, second in zip(on, off, strict=True):
+        if any(first[key] != second[key] for key in paired_fields):
+            raise ValueError(f"Mismatched MedQA runs at {trace_key(first)}")
+    comparison = thinking_comparison(on, off, run, config)
+    train = [row for row in on if row["question_index"] in training]
+    valid = [row for row in on if row["question_index"] in validation]
+    letters = run["option_letters"]
+    samples = run["samples_per_question"]
+    train_labels = [labels.is_correct(row, letters, True) for row in train]
+    correct = np.array([labels.is_correct(row, letters, True) for row in valid]).reshape(-1, samples)
+    kev = {name: read_kev_scores(Path(path), valid) for name, path in config["kev_scores"].items()}
+    references = {
+        "agreement": baselines.agreement_scores(valid, letters, True, samples),
+        "mean_logprob": [row["mean_logprob"] for row in valid],
+        "length_and_hedging": baselines.length_and_hedge_scores(train, train_labels, valid),
+    }
+    if kev.keys() & references.keys():
+        raise ValueError("Kev names must differ from baseline names")
+    return {
+        "thinking": comparison,
+        "split": counts,
+        "validation": reader_comparison(correct, references, kev, config),
+    }
+
+
+def display(score: dict) -> str:
+    if score["estimate"] is None:
+        return "undefined"
+    estimate = f"{score['estimate']:.3f}"
+    if score["interval"] is None:
+        return estimate + " [undefined]"
+    lower, upper = score["interval"]
+    return f"{estimate} [{lower:.3f}, {upper:.3f}]"
+
+
+def print_summary(results: dict) -> None:
+    thinking = results["thinking"]
+    print(f"MedQA accuracy on {thinking['questions']} questions")
+    for name in ("thinking", "no_thinking"):
+        mode = thinking[name]
+        print(f"{name:20} {display(mode['accuracy'])}  parsed only {display(mode['parsed_accuracy'])}")
+    print(f"Thinking gain        {display(thinking['difference'])}  parsed only {display(thinking['parsed_difference'])}")
+    print(
+        f"Better {thinking['better']}, worse {thinking['worse']}, same {thinking['same']}. "
+        f"By at least three: {thinking['better_by_at_least_three']} better, "
+        f"{thinking['worse_by_at_least_three']} worse."
+    )
+    for name in ("thinking", "no_thinking"):
+        mode = thinking[name]
+        same_answer = mode["same_answer"] / thinking["questions"]
+        mixed = mode["mixed"] / thinking["questions"]
+        any_right = mode["any_right"] / thinking["questions"]
+        print(f"{name:20} same answer every time {same_answer:.1%}, mixed {mixed:.1%}, any right {any_right:.1%}")
+        print(f"{name:20} mean output tokens {mode['mean_output_tokens']:.0f}")
+    without = thinking["no_thinking"]["questions_by_correct_answers"]
+    print(
+        f"With thinking, {thinking['all_wrong_to_some_right']} of {without[0]} all-wrong questions get a right answer "
+        f"and {thinking['all_right_to_some_wrong']} of {without[-1]} all-right questions get a wrong one."
+    )
+    valid = results["validation"]
+    print(
+        f"\nValidation on {valid['questions']} questions: {valid['mixed']} mixed, "
+        f"{valid['all_right']} all right, {valid['all_wrong']} all wrong"
+    )
+    print(f"Best of five: random {display(valid['random'])}, perfect {display(valid['perfect'])}")
+    print(f"{'Method':28} {'Within AUROC':23} {'Overall AUROC':23} Best of five")
+    rows = list(valid["methods"].items())
+    for difference in valid["differences"]:
+        rows.append((f"{difference['method']} - {difference['reference']}", difference))
+    for name, values in rows:
+        print(
+            f"{name:28} {display(values['within_auroc']):23} {display(values['overall_auroc']):23} "
+            f"{display(values['best_of_five'])}"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("config", type=Path)
+    args = parser.parse_args()
+    config_bytes = args.config.read_bytes()
+    config = tomllib.loads(config_bytes.decode("utf-8"))
+    results = evaluate(config)
+    output = Path(config["output_dir"])
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "config.toml").write_bytes(config_bytes)
+    (output / "results.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    print(f"{config['confidence']:.0%} intervals from {config['bootstrap_draws']} question resamples")
+    print_summary(results)
+    print(f"Full results and config in {output}")
+
+
+if __name__ == "__main__":
+    main()

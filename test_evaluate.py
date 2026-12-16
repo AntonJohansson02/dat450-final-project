@@ -1,0 +1,243 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+import evaluate
+
+
+CONFIG = {"bootstrap_draws": 1000, "bootstrap_seed": 0, "confidence": 0.95}
+
+
+def answers(letters: str, thinking: bool) -> list[dict]:
+    prefix = "reasoning</think>\n" if thinking else ""
+    return [
+        {"gold": "A", "output": prefix + "Answer: " + letter, "finish_reason": "stop", "output_tokens": 1}
+        for letter in letters
+    ]
+
+
+class ThinkingTests(unittest.TestCase):
+    def test_paired_accuracy_and_question_counts(self) -> None:
+        on = answers("AAAAB" "BBBBB" "AABB?" "AAABB", True)
+        off = answers("ABBBB" "AAAAA" "AABBB" "ABBBB", False)
+        on[9]["finish_reason"] = "length"
+        on[9]["output_tokens"] = 41
+        run = {"question_count": 4, "samples_per_question": 5, "option_letters": ["A", "B"]}
+        result = evaluate.thinking_comparison(on, off, run, CONFIG)
+        self.assertEqual(result["thinking"]["accuracy"]["estimate"], 9 / 20)
+        self.assertEqual(result["thinking"]["parsed_accuracy"]["estimate"], 9 / 18)
+        self.assertEqual(result["thinking"]["unparsed"], 2)
+        self.assertEqual(result["thinking"]["truncated"], 1)
+        self.assertEqual(result["thinking"]["mean_output_tokens"], 3)
+        self.assertEqual(result["no_thinking"]["mean_output_tokens"], 1)
+        self.assertEqual(result["no_thinking"]["accuracy"]["estimate"], 9 / 20)
+        self.assertEqual(result["difference"]["estimate"], 0)
+        self.assertEqual(result["better"], 2)
+        self.assertEqual(result["worse"], 1)
+        self.assertEqual(result["same"], 1)
+        self.assertEqual(result["better_by_at_least_three"], 1)
+        self.assertEqual(result["worse_by_at_least_three"], 1)
+
+    def test_consistency_counts(self) -> None:
+        on = answers("AAAAA" "ABBBB" "BBBBB" "BBBB?" "AAAAA" "AAAAB" "?????" "AAABB" "AABBB", True)
+        off = answers("BBBBB" "BBBBB" "BBBBB" "BBBBB" "AAAAA" "AAAAA" "AAAAA" "AABBB" "AAABB", False)
+        run = {"question_count": 9, "samples_per_question": 5, "option_letters": ["A", "B"]}
+        result = evaluate.thinking_comparison(on, off, run, CONFIG)
+        self.assertEqual(result["thinking"]["same_answer"], 3)
+        self.assertEqual(result["no_thinking"]["same_answer"], 7)
+        self.assertEqual(result["thinking"]["questions_by_correct_answers"], [3, 1, 1, 1, 1, 2])
+        self.assertEqual(result["no_thinking"]["questions_by_correct_answers"], [4, 0, 1, 1, 0, 3])
+        self.assertEqual(result["thinking"]["mixed"], 4)
+        self.assertEqual(result["no_thinking"]["mixed"], 2)
+        self.assertEqual(result["thinking"]["any_right"], 6)
+        self.assertEqual(result["no_thinking"]["any_right"], 5)
+        self.assertEqual(result["all_wrong_to_some_right"], 2)
+        self.assertEqual(result["all_right_to_some_wrong"], 2)
+
+    def test_question_counts_include_empty_groups(self) -> None:
+        run = {"question_count": 1, "samples_per_question": 5, "option_letters": ["A", "B"]}
+        result = evaluate.thinking_comparison(answers("BBBBB", True), answers("BBBBB", False), run, CONFIG)
+        self.assertEqual(result["thinking"]["questions_by_correct_answers"], [1, 0, 0, 0, 0, 0])
+
+    def test_constant_paired_gain_has_zero_width_interval(self) -> None:
+        on = answers("AAAAA" "ABBBB", True)
+        off = answers("AAAAB" "BBBBB", False)
+        run = {"question_count": 2, "samples_per_question": 5, "option_letters": ["A", "B"]}
+        result = evaluate.thinking_comparison(on, off, run, CONFIG)
+        np.testing.assert_allclose(result["difference"]["interval"], [0.2, 0.2])
+
+
+class ReaderTests(unittest.TestCase):
+    def test_mixed_questions_have_equal_weight_and_ties_share_credit(self) -> None:
+        correct = np.array([
+            [1, 0, 0, 0, 0],
+            [1, 1, 0, 0, 0],
+            [1, 1, 1, 1, 1],
+            [0, 0, 0, 0, 0],
+        ], dtype=bool)
+        scores = [[3, 3, 2, 1, 0], [1, 1, 2, 2, 2], [4] * 5, [-1] * 5]
+        draws = np.array([[0, 1, 2, 3], [0, 0, 1, 3], [2, 2, 3, 3], [3, 3, 3, 3]])
+        with patch.object(evaluate, "question_draws", return_value=draws):
+            result = evaluate.reader_comparison(correct, {"test": scores}, {}, CONFIG)
+        self.assertEqual(result["questions"], 4)
+        self.assertEqual(result["mixed"], 2)
+        self.assertEqual(result["all_right"], 1)
+        self.assertEqual(result["all_wrong"], 1)
+        self.assertEqual(result["random"]["estimate"], 8 / 20)
+        self.assertEqual(result["perfect"]["estimate"], 3 / 4)
+        self.assertEqual(result["differences"], [])
+        method = result["methods"]["test"]
+        self.assertEqual(method["within_auroc"]["estimate"], (3.5 / 4 + 0) / 2)
+        self.assertEqual(method["within_auroc"]["interval"], [7 / 12, 7 / 12])
+        self.assertEqual(method["within_auroc"]["undefined_draws"], 2)
+        self.assertAlmostEqual(method["overall_auroc"]["estimate"], (60 + 11.5 + 13) / 96)
+        self.assertEqual(method["overall_auroc"]["undefined_draws"], 1)
+        self.assertEqual(method["best_of_five"]["estimate"], (0.5 + 0 + 1 + 0) / 4)
+
+    def test_each_kev_pair_once_with_method_minus_reference(self) -> None:
+        correct = np.array([[1, 0, 0, 0, 0]], dtype=bool)
+        good = [1, 0, 0, 0, 0]
+        bad = [0, 1, 1, 1, 1]
+        kev = {"random": bad, "untrained": bad, "mixed": good}
+        result = evaluate.reader_comparison(correct, {"baseline": bad}, kev, CONFIG | {"bootstrap_draws": 2})
+        differences = result["differences"]
+        self.assertCountEqual(
+            [(row["method"], row["reference"]) for row in differences],
+            [
+                ("random", "baseline"), ("untrained", "baseline"), ("mixed", "baseline"),
+                ("random", "untrained"), ("mixed", "untrained"), ("mixed", "random"),
+            ],
+        )
+        for row in differences:
+            expected = 1 if row["method"] == "mixed" else 0
+            for metric in ("within_auroc", "overall_auroc", "best_of_five"):
+                self.assertEqual(row[metric]["estimate"], expected)
+                self.assertEqual(row[metric]["interval"], [expected, expected])
+
+    def test_differences_use_the_same_resampled_questions(self) -> None:
+        correct = np.array([[1, 0, 0, 0, 0]] * 2, dtype=bool)
+        good = [1, 0, 0, 0, 0]
+        bad = [0, 1, 1, 1, 1]
+        baseline = {"reference": good + bad}
+        kev = {"untrained": bad + good, "tuned": good + bad}
+        draws = np.array([[0, 1], [0, 0], [1, 1]])
+        with patch.object(evaluate, "question_draws", return_value=draws) as sample:
+            result = evaluate.reader_comparison(correct, baseline, kev, CONFIG)
+        sample.assert_called_once()
+        differences = {(row["method"], row["reference"]): row for row in result["differences"]}
+        self.assertEqual(len(differences), 3)
+        for metric in ("within_auroc", "overall_auroc", "best_of_five"):
+            identical = differences["tuned", "reference"][metric]
+            self.assertEqual(identical["interval"], [0, 0])
+            opposite = differences["tuned", "untrained"][metric]
+            self.assertEqual(opposite["estimate"], 0)
+            np.testing.assert_allclose(opposite["interval"], [-0.95, 0.95])
+
+
+class KevFileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kev.jsonl"
+        self.first = {"question_index": 1, "sample_index": 0, "score": -2}
+        self.second = {"question_index": 1, "sample_index": 1, "score": 0.75}
+
+    def read(self, rows: list[dict]) -> list[float]:
+        self.path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        return evaluate.read_kev_scores(self.path, [self.first, self.second])
+
+    def test_order_does_not_matter(self) -> None:
+        self.assertEqual(self.read([self.second, self.first]), [-2, 0.75])
+
+    def test_missing_duplicate_unexpected_or_invalid_scores_fail(self) -> None:
+        extra = self.first | {"question_index": 2}
+        for rows in [
+            [self.first], [self.first, self.first, self.second], [self.first, self.second, extra],
+            [self.first, extra], [self.first, {}], [self.first, self.second | {"sample_index": True}],
+        ]:
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                self.read(rows)
+        for score in [float("inf"), float("-inf"), float("nan"), True, None, "1"]:
+            with self.subTest(score=score), self.assertRaises(ValueError):
+                self.read([self.first, self.second | {"score": score}])
+
+
+class ValidationTests(unittest.TestCase):
+    def test_rejects_test_runs_before_download(self) -> None:
+        with patch.object(evaluate.traces, "read_chunks") as read:
+            with self.assertRaises(ValueError):
+                evaluate.read_medqa({"thinking_run": "metamedqa"}, True, set())
+            read.assert_not_called()
+
+    def test_validation_split_removes_overlap_from_both_sides(self) -> None:
+        questions = ["a b c d e", "f g h i j", "k l m n o", "a b c d e"]
+        config = {
+            "metamedqa_dataset": "synthetic", "metamedqa_split": "test",
+            "metamedqa_revision": "abc", "validation_share": 0.5, "split_seed": 0, "overlap_cutoff": 0.30,
+        }
+        with (
+            patch.object(evaluate, "load_dataset", return_value={"question": ["k l m n o"]}) as load,
+            patch.object(evaluate.split, "split_questions", return_value=([0, 1], [2, 3])),
+        ):
+            training, validation, counts = evaluate.validation_split(questions, config)
+        load.assert_called_once_with("synthetic", revision="abc", split="test")
+        self.assertEqual(training, {1})
+        self.assertEqual(validation, {3})
+        self.assertEqual(counts["removed_training"], 1)
+        self.assertEqual(counts["removed_validation"], 1)
+
+    def test_rejects_wrong_thinking_mode(self) -> None:
+        config = {"thinking_run": "medqa-train", "trace_dataset": "synthetic", "trace_revision": "abc"}
+        run = {"enable_thinking": False, "samples_per_question": 5}
+        with patch.object(evaluate.traces, "read_chunks", return_value=(run, [])):
+            with self.assertRaisesRegex(ValueError, "Unexpected thinking mode"):
+                evaluate.read_medqa(config, True, set())
+
+
+class PairedRunTests(unittest.TestCase):
+    def setUp(self) -> None:
+        def run(thinking: bool) -> tuple[dict, list]:
+            settings = {
+                "question_count": 3,
+                "samples_per_question": 5,
+                "option_letters": ["A", "B"],
+                "enable_thinking": thinking,
+            }
+            chunk = answers("AABBB" * 3, thinking)
+            for index, row in enumerate(chunk):
+                row.update(
+                    question_index=index // 5, sample_index=index % 5,
+                    question=str(index // 5), options={},
+                    output_token_ids=[1], output_logprobs=[-1.0], option_logprobs=[],
+                )
+            return settings, [chunk[::-1]]
+
+        self.config = CONFIG | {
+            "bootstrap_draws": 2, "kev_scores": {}, "trace_dataset": "synthetic",
+            "trace_revision": "abc", "thinking_run": "medqa-train", "no_thinking_run": "medqa-train-no-thinking",
+        }
+        self.thinking_run = run(True)
+        runs = [run(False), self.thinking_run]
+        self.enterContext(patch.object(evaluate.traces, "read_chunks", side_effect=runs))
+        self.enterContext(patch.object(evaluate, "validation_split", return_value=({2}, {0}, {})))
+        self.fit = self.enterContext(patch.object(evaluate.baselines, "length_and_hedge_scores", return_value=[0.5] * 5))
+
+    def test_rejects_different_questions_at_the_same_index(self) -> None:
+        _, chunks = self.thinking_run
+        for row in chunks[0]:
+            if row["question_index"] == 0:
+                row["question"] = "A different question"
+        with self.assertRaisesRegex(ValueError, "Mismatched MedQA runs"):
+            evaluate.evaluate(self.config)
+
+    def test_fit_and_score_use_only_the_retained_questions(self) -> None:
+        results = evaluate.evaluate(self.config)
+        self.fit.assert_called_once()
+        training, labels, validation = self.fit.call_args.args
+        self.assertEqual([row["question_index"] for row in training], [2] * 5)
+        self.assertEqual(labels, [True, True, False, False, False])
+        self.assertEqual([row["question_index"] for row in validation], [0] * 5)
+        self.assertEqual(results["thinking"]["questions"], 3)
+        self.assertEqual(results["validation"]["questions"], 1)

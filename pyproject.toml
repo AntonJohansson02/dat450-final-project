@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 dependencies = [
     "datasets",
     "huggingface-hub",
+    "numpy",
     "scikit-learn",
     "vllm==0.34.0",
 ]
