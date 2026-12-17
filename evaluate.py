@@ -242,6 +242,12 @@ def evaluate(config: dict) -> dict:
         "mean_logprob": [row["mean_logprob"] for row in valid],
         "length_and_hedging": baselines.length_and_hedge_scores(train, train_labels, valid),
     }
+    mixed = split.mixed_questions(train, letters)
+    sampled = split.sample_questions(training, len(mixed), config["sample_seed"])
+    for name, questions in [("tfidf_random", sampled), ("tfidf_mixed", mixed)]:
+        rows = [row for row in train if row["question_index"] in questions]
+        row_labels = [labels.is_correct(row, letters, True) for row in rows]
+        references[name] = baselines.tfidf_scores(rows, row_labels, valid, config["tfidf"])
     if kev.keys() & references.keys():
         raise ValueError("Kev names must differ from baseline names")
     return {

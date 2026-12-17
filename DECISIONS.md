@@ -108,10 +108,11 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Not chosen: one run per setting; a new random sample for each run.
 
 6. Baselines
-   1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words.
+   1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words; a TF-IDF model of the words in the thinking text.
       - Status: decided
       - Note: token probabilities are the average raw log probability (before temperature, top-p and top-k) over the whole output, truncated traces included. The answer letter's probability is not used: with thinking it is above 99% in 98% of traces and separates right from wrong answers worse than the average log probability (AUROC 0.56 against 0.62, full MedQA run).
       - Note: the length and hedging rule is a logistic regression on a trace's output tokens and its count of six hedge words in the thinking text (maybe, perhaps, possibly, considering, however, or; Devic et al., 2025), fitted on the training questions.
+      - Note: the TF-IDF model is a logistic regression on words and word pairs of the thinking text, fitted once on each of Kev's two training sets (5.6), so each fit differs from a Kev run only in the reader.
       - Note: the length and hedging rule shows whether Kev reads more than length and hedging (Mann and Madhyastha, 2026). Agreement and token probabilities use what Kev does not get, Qwen's other answers and Qwen's own probabilities, and are reference points.
 
 7. Evaluation

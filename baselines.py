@@ -1,6 +1,7 @@
 import re
 import statistics
 
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -74,3 +75,29 @@ def length_and_hedge_scores(
     )
     model.fit(training_features, training_labels)
     return model.predict_proba(features)[:, 1].tolist()
+
+
+def tfidf_scores(
+    training_records: list[dict],
+    training_labels: list[bool],
+    records: list[dict],
+    settings: dict,
+) -> list[float]:
+    training_texts = []
+    for record in training_records:
+        training_texts.append(thinking_text(record))
+    texts = []
+    for record in records:
+        texts.append(thinking_text(record))
+    vectorizer = TfidfVectorizer(
+        lowercase=settings["lowercase"],
+        token_pattern=settings["token_pattern"],
+        ngram_range=tuple(settings["ngram_range"]),
+        min_df=settings["min_df"],
+        sublinear_tf=settings["sublinear_tf"],
+        norm=settings["norm"],
+    )
+    classifier = LogisticRegression(C=settings["C"], max_iter=settings["max_iter"])
+    model = make_pipeline(vectorizer, classifier)
+    model.fit(training_texts, training_labels)
+    return model.predict_proba(texts)[:, 1].tolist()
