@@ -1,0 +1,24 @@
+inputs = "outputs/kev-inputs/test.jsonl"
+output_dir = "outputs/kev-score-untrained-test"
+model = "jaredpalmer/kev-0.8b@bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
+
+kev = "jaredpalmer/kev-0.8b@bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
+kev_snapshot = "bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
+kev_code_commit = "799b730ac52de0933323fadb5174f7e639e52242"
+
+max_state = 8192
+dtype = "fp32"
+merge = true
+attn = "sdpa"
+lora_scale = 1.0
+temperature = 1.0
+backend = "torch"
+cuda_graphs = false
+fused = false
+
+[kernels]
+einops = "0.8.2"
+triton = "3.4.0"
+fla-core = "0.6.1"
+flash-linear-attention = "0.6.1"
+causal-conv1d = "1.7.0"
