@@ -65,3 +65,38 @@ class OverlapTests(unittest.TestCase):
         for cutoff in [0, 1.1]:
             with self.assertRaises(ValueError):
                 split.remove_overlap(["a b c d e"], ["f g h i j"], [0], [], cutoff)
+
+
+LETTERS = ["A", "B", "C", "D"]
+
+
+def make_record(question_index: int, sample_index: int, output: str, gold: str) -> dict:
+    return {
+        "question_index": question_index,
+        "sample_index": sample_index,
+        "finish_reason": "stop",
+        "output": output,
+        "gold": gold,
+    }
+
+
+class QuestionSetTests(unittest.TestCase):
+    def test_mixed_questions_have_right_and_wrong_traces(self) -> None:
+        records = [
+            make_record(0, 0, "<think>x</think>Answer: A", "A"),
+            make_record(0, 1, "<think>x</think>Answer: A", "A"),
+            make_record(1, 0, "<think>x</think>Answer: A", "A"),
+            make_record(1, 1, "<think>x</think>Answer: C", "A"),
+            make_record(2, 0, "<think>x</think>Answer: D", "A"),
+            make_record(2, 1, "<think>x</think>Answer: C", "A"),
+        ]
+        self.assertEqual(split.mixed_questions(records, LETTERS), {1})
+
+    def test_sample_has_the_asked_size_and_repeats_with_the_seed(self) -> None:
+        questions = set(range(100))
+        first = split.sample_questions(questions, 30, 0)
+        second = split.sample_questions(questions, 30, 0)
+        self.assertEqual(len(first), 30)
+        self.assertTrue(first <= questions)
+        self.assertEqual(first, second)
+        self.assertNotEqual(first, split.sample_questions(questions, 30, 1))
