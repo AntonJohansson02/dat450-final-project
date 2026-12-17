@@ -4,7 +4,7 @@ Anton and Harry work in this repository, each with Claude Code. This file is the
 
 ## Project
 
-DAT450 final project, Chalmers, December 2026 to January 2027; deadlines are in README.md. Qwen3-1.7B answers multiple-choice medical questions with reasoning, five samples per question. A second model, Kev, reads a reasoning trace and predicts the probability that Qwen's answer is correct; below a threshold the system answers "I don't know". Training data comes from MedQA, test data from MetaMedQA. Kev is compared with simple baselines and with Kev trained without the reasoning.
+DAT450 final project, Chalmers, December 2026 to January 2027; deadlines are in README.md. Qwen3-1.7B answers multiple-choice medical questions with reasoning, five samples per question. A second model, Kev, reads a reasoning trace and predicts the probability that Qwen's answer is correct. Training data comes from MedQA, test data from MetaMedQA. Kev is compared with simple baselines.
 
 ## Decisions
 
