@@ -9,6 +9,7 @@ from datasets import load_dataset
 from sklearn.metrics import roc_auc_score
 
 import baselines
+import commit
 import labels
 import split
 import traces
@@ -250,6 +251,19 @@ def evaluate(config: dict) -> dict:
     }
 
 
+def read_config(path: Path) -> tuple[dict, dict[str, bytes]]:
+    config_bytes = path.read_bytes()
+    config = tomllib.loads(config_bytes.decode("utf-8"))
+    split_path = Path(config["split_config"])
+    split_bytes = split_path.read_bytes()
+    split_config = tomllib.loads(split_bytes.decode("utf-8"))
+    repeated = config.keys() & split_config.keys()
+    if repeated:
+        raise ValueError(f"Settings in both config files: {sorted(repeated)}")
+    files = {path.name: config_bytes, split_path.name: split_bytes}
+    return split_config | config, files
+
+
 def display(score: dict) -> str:
     if score["estimate"] is None:
         return "undefined"
@@ -305,12 +319,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("config", type=Path)
     args = parser.parse_args()
-    config_bytes = args.config.read_bytes()
-    config = tomllib.loads(config_bytes.decode("utf-8"))
+    config, config_files = read_config(args.config)
     results = evaluate(config)
     output = Path(config["output_dir"])
     output.mkdir(parents=True, exist_ok=True)
-    (output / "config.toml").write_bytes(config_bytes)
+    for name, content in config_files.items():
+        (output / name).write_bytes(content)
+    (output / "commit.txt").write_text(commit.code_commit() + "\n", encoding="utf-8")
     (output / "results.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"{config['confidence']:.0%} intervals from {config['bootstrap_draws']} question resamples")
     print_summary(results)

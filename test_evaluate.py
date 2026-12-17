@@ -241,3 +241,25 @@ class PairedRunTests(unittest.TestCase):
         self.assertEqual([row["question_index"] for row in validation], [0] * 5)
         self.assertEqual(results["thinking"]["questions"], 3)
         self.assertEqual(results["validation"]["questions"], 1)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_step_and_split_settings_are_joined_and_both_files_returned(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            split_path = Path(folder) / "split.toml"
+            split_path.write_text("split_seed = 0\n", encoding="utf-8")
+            step_path = Path(folder) / "step.toml"
+            step_path.write_text(f'split_config = "{split_path}"\nconfidence = 0.95\n', encoding="utf-8")
+            config, files = evaluate.read_config(step_path)
+        self.assertEqual(config["split_seed"], 0)
+        self.assertEqual(config["confidence"], 0.95)
+        self.assertEqual(sorted(files), ["split.toml", "step.toml"])
+
+    def test_a_setting_in_both_files_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            split_path = Path(folder) / "split.toml"
+            split_path.write_text("split_seed = 0\n", encoding="utf-8")
+            step_path = Path(folder) / "step.toml"
+            step_path.write_text(f'split_config = "{split_path}"\nsplit_seed = 1\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                evaluate.read_config(step_path)
