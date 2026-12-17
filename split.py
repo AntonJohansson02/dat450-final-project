@@ -1,5 +1,9 @@
+import random
+
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.model_selection import train_test_split
+
+import labels
 
 
 def split_questions(
@@ -49,3 +53,18 @@ def remove_overlap(
     kept_validation = keep_distinct(validation, test)
     kept_training = keep_distinct(training, test + kept_validation)
     return kept_training, kept_validation
+
+
+def mixed_questions(records: list[dict], option_letters: list[str]) -> set[int]:
+    right = set()
+    wrong = set()
+    for record in records:
+        if labels.is_correct(record, option_letters, thinking=True):
+            right.add(record["question_index"])
+        else:
+            wrong.add(record["question_index"])
+    return right & wrong
+
+
+def sample_questions(questions: set[int], count: int, seed: int) -> set[int]:
+    return set(random.Random(seed).sample(sorted(questions), count))
