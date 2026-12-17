@@ -1,16 +1,6 @@
-trace_dataset = "dat450-medqa/medqa-qwen3-1.7b-reasoning-trace"
-trace_revision = "473a201074843a23b2b54551cd5ea82bf0ac510f"
-thinking_run = "medqa-train"
-no_thinking_run = "medqa-train-no-thinking"
+split_config = "configs/medqa-split.toml"
 output_dir = "outputs/evaluation-validation"
 
-metamedqa_dataset = "maximegmd/MetaMedQA"
-metamedqa_revision = "6b4d6ca0c4883fb67926a5eee174c3f5ba9444c7"
-metamedqa_split = "test"
-
-split_seed = 0
-validation_share = 0.2
-overlap_cutoff = 0.30
 bootstrap_seed = 0
 bootstrap_draws = 1000
 confidence = 0.95

@@ -36,7 +36,7 @@ Run `python evaluate.py configs/evaluate-validation.toml` in the project environ
 uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-learn==1.10.0 --with numpy==2.3.5 --with datasets==5.2.0 python evaluate.py configs/evaluate-validation.toml
 ```
 
-The thinking comparison uses all MedQA training questions. Reader scores use the validation questions after overlap removal. The script saves `results.json` and the config in `output_dir`.
+The thinking comparison uses all MedQA training questions. Reader scores use the validation questions after overlap removal. The script saves `results.json`, both config files and the commit of this repository (`commit.txt`) in `output_dir`.
 
 For each Kev model, add a name and JSONL path under `[kev_scores]`, for example `untrained = "outputs/untrained.jsonl"`. Each validation trace needs one row with `question_index`, `sample_index` and a finite `score` (higher predicts correct). The script compares every other Kev model with `untrained` when supplied.
 
