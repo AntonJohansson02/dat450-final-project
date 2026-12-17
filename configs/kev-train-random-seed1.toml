@@ -1,0 +1,27 @@
+inputs = "outputs/kev-inputs/train-random.jsonl"
+output_dir = "outputs/kev-random-seed1"
+
+kev = "jaredpalmer/kev-0.8b@bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
+kev_snapshot = "bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
+kev_code_commit = "799b730ac52de0933323fadb5174f7e639e52242"
+
+max_state = 8192
+learning_rate = 2e-5
+epochs = 2
+batch = 4
+accum = 2
+weight_decay = 0.01
+head_lr = 0.0
+label_smoothing = 0.0
+lora = 16
+length_sort = 1
+dtype = "bf16"
+checkpointing = 1
+seed = 1
+
+[kernels]
+einops = "0.8.2"
+triton = "3.4.0"
+fla-core = "0.6.1"
+flash-linear-attention = "0.6.1"
+causal-conv1d = "1.7.0"

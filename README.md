@@ -40,6 +40,39 @@ The thinking comparison uses all MedQA training questions. Reader scores use the
 
 For each Kev model, add a name and JSONL path under `[kev_scores]`, for example `untrained = "outputs/untrained.jsonl"`. Each validation trace needs one row with `question_index`, `sample_index` and a finite `score` (higher predicts correct). The script compares every other Kev model with `untrained` when supplied.
 
+## Reading traces with Kev
+
+Kev-0.8B runs from its own checkout of github.com/jaredpalmer/kev and that checkout's environment, at the commit named in the configs. Set `KEV_DIR` to the checkout before submitting a job.
+
+All training and scoring runs use the same optimized kernels. Kev's environment already has flash-linear-attention, fla-core, einops and triton at the versions in the `[kernels]` table of each config (triton 3.4.0 is the one torch 2.8 needs). Install causal-conv1d into it once from the prebuilt wheel, since Minerva cannot build it. The jobs stop if a kernel is missing or has another version, and save the versions in `run.json`.
+
+```
+uv pip install --python "$KEV_DIR/.venv/bin/python" --no-deps "causal-conv1d @ https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu12torch2.8cxx11abiTRUE-cp313-cp313-linux_x86_64.whl"
+```
+
+Build the input files on any machine with the command prefix from the evaluation section. They hold the thinking text and label of the training traces Kev learns from and of every validation and test trace.
+
+```
+python kev_inputs.py configs/kev-inputs.toml
+```
+
+Before copying, save the commit of this repository to `outputs/code-commit.txt`; the Minerva jobs copy it into each output folder and stop if it is missing.
+
+```
+python commit.py
+```
+
+Copy the repository, including `outputs/kev-inputs/` and `outputs/code-commit.txt`, to Minerva. Fine-tune with seeds 0, 1 and 2 on the mixed questions and on the random sample, and score the validation and test traces with the released model and with each fine-tuned one. Scoring jobs ask for one hour instead of the script's eight.
+
+```
+sbatch --gres=gpu:L40s:1 minerva-kev.sh kev_train.py configs/kev-train-mixed-seed0.toml
+sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_score.py configs/kev-score-mixed-seed0-validation.toml
+```
+
+The fine-tuned runs are evaluated once decision 7.6 is built into `evaluate.py`. The test traces are scored now but evaluated only after every setting is fixed on validation (2.2).
+
+Kev's limit of 8,192 tokens holds the trace alone; the question comes on top. A longer trace is shortened to its last tokens that fit before training and scoring. A job stops if its output folder already holds a model or scores, so a finished run is never overwritten. Each step saves its config and the commit of this repository next to its output; training and scoring also save the SHA-256 of their input file and their counts in `run.json`. To evaluate, copy the `outputs/kev-score-*/` folders back and list each `scores.jsonl` under `[kev_scores]`.
+
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 
 Coding assistants are used in this project; every change is reviewed and committed by one of us.

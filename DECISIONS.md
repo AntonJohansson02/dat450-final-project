@@ -87,21 +87,25 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Status: decided
       - Basis: in the Kev pilot Kev-0.8B answered 37% of the questions correctly and Qwen 53%, so the reader knows less than the writer. It runs on an L4.
       - Not chosen: Kev-4B, which answered 69% and could answer the questions itself.
-   5. Kev reads the whole thinking text, up to 8,192 Kev tokens, the length it is validated for. Of a longer trace, Kev reads the last 8,192 tokens.
+   5. Kev reads the whole thinking text, up to 8,192 Kev tokens, the length it is validated for. Of a longer trace, Kev reads the last tokens that fit within 8,192; the question comes on top.
       - Status: decided
       - Basis: in the full run 55% of traces are longer than 1,024 tokens and 22% longer than 2,048, so a low limit would cut most traces; 49 of 50,890 are longer than 8,192 Kev tokens.
       - Not chosen: only the last part of the reasoning, where the conclusion is already made.
-   6. Kev is fine-tuned twice with the same settings and the same number of training questions: on a random sample of all training questions, and on the questions that have both right and wrong traces. The second shows whether a trace carries a signal of its own; the first shows what knowing which questions are hard adds. A good score shows that the traces contain a useful signal, not that Kev understands the reasoning.
+   6. Kev is fine-tuned in two settings, each run three times (5.9), with the same training settings and the same number of training questions: on a random sample of all training questions, and on the questions that have both right and wrong traces. The second shows whether a trace carries a signal of its own; the first shows what knowing which questions are hard adds. A good score shows that the traces contain a useful signal, not that Kev understands the reasoning.
       - Status: decided
-      - Basis: in the full run, 69% of questions have five traces with the same label, and 75% of the label variance lies between questions, so training on all questions mostly teaches which questions are hard. Both runs are decided before any result, so neither is chosen afterwards.
+      - Basis: in the full run, 69% of questions have five traces with the same label, and 75% of the label variance lies between questions, so training on all questions mostly teaches which questions are hard. Both settings are decided before any result, so neither is chosen afterwards.
       - Not chosen: one run on all questions; the first run on every training question, about three times the traces of the second; weighting the mixed questions; a loss over pairs within a question.
-   7. Kev is fine-tuned with LoRA. The training settings are set when the training code is built.
+   7. Kev is fine-tuned with LoRA from the released model, three times per setting (5.9), with the settings of Kev's own fine-tuning recipe: learning rate 2e-5, two passes over the data, eight traces per update.
       - Status: decided
-      - Basis: fewer trainable weights for about 12,750 training traces per run, less memory, small adapter files. We used LoRA in programming assignment 5.
+      - Basis: fewer trainable weights for 12,605 training traces per run, less memory, small adapter files. We used LoRA in programming assignment 5. The recipe is the one Kev's documentation gives for fine-tuning a released model. Four traces at a time, twice per update, was the fastest setting that fit in memory in the training test.
       - Not chosen: full fine-tuning, which is not tried.
-   8. Kev is asked "Does this reasoning arrive at the right answer?" about each thinking text. The untrained Kev and both fine-tuned ones get the same question.
+   8. Kev is asked "Does this reasoning arrive at the right answer?" about each thinking text. The untrained Kev and every fine-tuned one get the same question.
       - Status: decided
       - Basis: the question names only what Kev sees and tells it nothing about the case.
+   9. Each fine-tuning in 5.6 is run three times, with training seeds 0, 1 and 2. The three random runs use the same random sample, so in both settings only the training seed changes.
+      - Status: decided
+      - Basis: one run per setting cannot tell a difference between the settings from variation between runs.
+      - Not chosen: one run per setting; a new random sample for each run.
 
 6. Baselines
    1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words.
@@ -126,6 +130,10 @@ One or two sentences per decision; how it is implemented belongs in the code.
    5. Best-of-five accuracy is reported next to the AUROCs: the accuracy when the highest-scored of a question's five answers is selected, averaged over ties.
       - Status: decided
       - Basis: it shows in accuracy what a score gains by choosing among Qwen's answers.
+   6. A fine-tuning setting run three times (5.9) is reported as the mean of its three runs' results, computed within each bootstrap draw, with the three runs' values next to it.
+      - Status: decided
+      - Basis: the interval then covers which questions were drawn, and the three values show how much the runs differ, which the interval does not.
+      - Not chosen: averaging the three runs' scores for each trace, which describes no trained model; reporting the six runs as separate readers.
 
 8. Storage and environment
    1. Generated data is stored as a public Hugging Face dataset whose card credits MedQA and MetaMedQA. Every run names the dataset revision it used.
@@ -146,6 +154,8 @@ One or two sentences per decision; how it is implemented belongs in the code.
 - Benchmark: configs/benchmark.toml (100 MedQA training questions, five samples each), run on a Minerva L4, 15 December 2026.
 - Pilot: 700 MedQA training questions on a Minerva L4, 9 December 2026. https://huggingface.co/datasets/dat450-medqa/medqa-qwen3-1.7b-reasoning-trace/tree/941a58bd20da03d7f5e8e1ffde205b4165acc30f/medqa-train
 - Kev pilot: untrained Kev-0.8B and Kev-4B on 697 questions of the pilot, run by Harry outside the repo, 11–12 December 2026; scripts and numbers are not in the repo.
+- Kev README: "Fine-Tune on Your Own Data", https://github.com/jaredpalmer/kev at commit 799b730.
+- Training test: the 80 longest and 400 random traces on a Minerva L40S, run by Harry outside the repo, 16 December 2026.
 - Cawley and Talbot, 2010: JMLR 11, 2079–2107.
 - Devic et al., 2025: Trace Length is a Simple Uncertainty Signal in Reasoning Models, arXiv preprint.
 - Lee et al., 2022: Deduplicating Training Data Makes Language Models Better, ACL. https://arxiv.org/abs/2107.06499
