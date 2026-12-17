@@ -215,14 +215,16 @@ class PairedRunTests(unittest.TestCase):
             return settings, [chunk[::-1]]
 
         self.config = CONFIG | {
-            "bootstrap_draws": 2, "kev_scores": {}, "trace_dataset": "synthetic",
-            "trace_revision": "abc", "thinking_run": "medqa-train", "no_thinking_run": "medqa-train-no-thinking",
+            "bootstrap_draws": 2, "kev_scores": {}, "sample_seed": 0, "tfidf": {"min_df": 2},
+            "trace_dataset": "synthetic", "trace_revision": "abc", "thinking_run": "medqa-train",
+            "no_thinking_run": "medqa-train-no-thinking",
         }
         self.thinking_run = run(True)
         runs = [run(False), self.thinking_run]
         self.enterContext(patch.object(evaluate.traces, "read_chunks", side_effect=runs))
         self.enterContext(patch.object(evaluate, "validation_split", return_value=({2}, {0}, {})))
         self.fit = self.enterContext(patch.object(evaluate.baselines, "length_and_hedge_scores", return_value=[0.5] * 5))
+        self.tfidf = self.enterContext(patch.object(evaluate.baselines, "tfidf_scores", return_value=[0.5] * 5))
 
     def test_rejects_different_questions_at_the_same_index(self) -> None:
         _, chunks = self.thinking_run
@@ -241,6 +243,32 @@ class PairedRunTests(unittest.TestCase):
         self.assertEqual([row["question_index"] for row in validation], [0] * 5)
         self.assertEqual(results["thinking"]["questions"], 3)
         self.assertEqual(results["validation"]["questions"], 1)
+
+    def test_tfidf_is_fitted_on_the_sample_and_on_the_mixed_questions(self) -> None:
+        _, chunks = self.thinking_run
+        for row in chunks[0]:
+            if row["question_index"] == 1:
+                row["output"] = "reasoning</think>\nAnswer: A"
+        with (
+            patch.object(evaluate, "validation_split", return_value=({1, 2}, {0}, {})),
+            patch.object(evaluate.split, "sample_questions", return_value={1}) as sample,
+        ):
+            results = evaluate.evaluate(self.config)
+        sample.assert_called_once_with({1, 2}, 1, 0)
+        self.assertEqual(self.tfidf.call_count, 2)
+        random_call, mixed_call = self.tfidf.call_args_list
+        training, labels, validation, settings = random_call.args
+        self.assertEqual([row["question_index"] for row in training], [1] * 5)
+        self.assertEqual(labels, [True] * 5)
+        self.assertEqual([row["question_index"] for row in validation], [0] * 5)
+        self.assertEqual(settings, {"min_df": 2})
+        training, labels, validation, settings = mixed_call.args
+        self.assertEqual([row["question_index"] for row in training], [2] * 5)
+        self.assertEqual(labels, [True, True, False, False, False])
+        self.assertEqual([row["question_index"] for row in validation], [0] * 5)
+        self.assertEqual(settings, {"min_df": 2})
+        self.assertIn("tfidf_random", results["validation"]["methods"])
+        self.assertIn("tfidf_mixed", results["validation"]["methods"])
 
 
 class ConfigTests(unittest.TestCase):

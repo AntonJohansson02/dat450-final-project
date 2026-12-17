@@ -80,3 +80,36 @@ class LengthAndHedgeTests(unittest.TestCase):
         scores = baselines.length_and_hedge_scores(training, training_labels, [short, long])
         self.assertGreater(scores[0], 0.5)
         self.assertLess(scores[1], 0.5)
+
+
+TFIDF = {
+    "lowercase": True,
+    "token_pattern": r"(?u)\b\w\w+\b",
+    "ngram_range": [1, 2],
+    "min_df": 2,
+    "sublinear_tf": True,
+    "norm": "l2",
+    "C": 1.0,
+    "max_iter": 2000,
+}
+
+
+class TfidfTests(unittest.TestCase):
+    def test_words_seen_with_right_answers_score_higher(self) -> None:
+        sure = make_trace(10, "The finding is classic, so it is B.")
+        unsure = make_trace(10, "The finding is unclear, so it could be C.")
+        training = [sure, sure, sure, unsure, unsure, unsure]
+        training_labels = [True, True, True, False, False, False]
+        scores = baselines.tfidf_scores(training, training_labels, [sure, unsure], TFIDF)
+        self.assertGreater(scores[0], 0.5)
+        self.assertLess(scores[1], 0.5)
+
+    def test_only_the_thinking_text_is_read(self) -> None:
+        sure = make_trace(10, "The finding is classic, so it is B.")
+        unsure = make_trace(10, "The finding is unclear, so it could be C.")
+        training = [sure, sure, sure, unsure, unsure, unsure]
+        training_labels = [True, True, True, False, False, False]
+        changed = make_trace(10, "The finding is classic, so it is B.")
+        changed["output"] += " unclear could"
+        scores = baselines.tfidf_scores(training, training_labels, [sure, changed], TFIDF)
+        self.assertEqual(scores[0], scores[1])

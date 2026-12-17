@@ -5,5 +5,15 @@ bootstrap_seed = 0
 bootstrap_draws = 1000
 confidence = 0.95
 
+[tfidf]
+lowercase = true
+token_pattern = '(?u)\b\w\w+\b'
+ngram_range = [1, 2]
+min_df = 2
+sublinear_tf = true
+norm = "l2"
+C = 1.0
+max_iter = 2000
+
 # Map each Kev name to a JSONL path. Use "untrained" for the released checkpoint.
 [kev_scores]
