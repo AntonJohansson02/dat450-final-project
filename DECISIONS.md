@@ -12,9 +12,10 @@ One or two sentences per decision; how it is implemented belongs in the code.
 1. Scope
    1. One generator, Qwen3-1.7B. Whether Kev transfers to other generators is not tested.
       - Status: decided
-   2. Main question: does Kev spot Qwen's wrong answers better than the baselines in 6?
+   2. Two questions. Does enabling thinking improve Qwen's accuracy? Can a reader tell from the reasoning alone whether the answer is correct?
       - Status: decided
-      - Basis: a separate model can read uncertainty from a reasoning trace (Podolak and Verma, 2025).
+      - Basis: a separate model can read uncertainty from a reasoning trace (Podolak and Verma, 2025). In the Kev pilot, untrained Kev-4B spotted Qwen's wrong answers from the question and answer alone (AUROC 0.85 against 0.68 for the baselines in 6) and worse with the reasoning added (0.71), so a reader that sees the question judges from its own knowledge.
+      - Not chosen: "does Kev spot Qwen's wrong answers better than the baselines in 6?", which the Kev pilot answers without the reasoning; a system that answers "I don't know" when Kev's score is low, which is an application of the second question and is left as future work.
    3. If time allows: Kev predicting from the first half of the trace.
       - Status: decided
       - Basis: possible on other tasks (Lee et al., 2026).
@@ -22,7 +23,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
 2. Datasets
    1. Train on MedQA (about 10,000 questions), test on MetaMedQA (about 1,300 questions).
       - Status: decided
-   2. MetaMedQA is used only for the final evaluation. Thresholds and other settings are chosen on a held-out part of MedQA.
+   2. MetaMedQA is used only for the final evaluation. Settings are chosen on a held-out part of MedQA.
       - Status: decided
       - Basis: tuning on the test set overstates results (Cawley and Talbot, 2010).
    3. Keep all MetaMedQA questions, remove validation questions similar to them, then remove training questions similar to MetaMedQA or the remaining validation set. We use a Jaccard similarity of at least 0.30 between sets of word 5-grams from the lowercased question text alone (words match `\w+`).
@@ -34,8 +35,8 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Basis: both copies are CC BY 4.0 and the original MedQA is MIT (dataset cards; MedQA repository).
    5. Hold out 20% of the MedQA training questions for validation, with all five traces of a question on the same side.
       - Status: decided
-      - Basis: a threshold is judged only on the traces it lets through, which at half coverage is about 1,000 questions (Geifman and El-Yaniv, 2017).
-      - Not chosen: 10%, which leaves about 500 questions at half coverage; 30%, which takes training data without a clear gain.
+      - Basis: 20% gives about 2,000 validation questions, about 640 of them with both right and wrong traces, enough for a within-question score with an interval of about ±0.03.
+      - Not chosen: 10%, which leaves about 320 such questions; 30%, which takes training data without a clear gain.
       - Note: we split by question index. The overlap rule (2.3) allows duplicates within a split.
 
 3. Generation
@@ -63,7 +64,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
 4. Labels
    1. A trace is correct when its final answer is the gold option.
       - Status: decided
-   2. A MetaMedQA question whose answer is "None of the above" or "I don't know" has no correct option among A–D: every answer to it is wrong, and the right outcome is "I don't know".
+   2. A MetaMedQA question whose answer is "None of the above" or "I don't know" has no correct option among A–D: every answer to it is wrong.
       - Status: decided
    3. A trace without an answer the parser can read counts as wrong. Accuracy over the traces that have an answer is reported next to it.
       - Status: decided
@@ -73,27 +74,55 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Not chosen: reading the first letter of "Answer: C and D", which is guessing (3.6).
 
 5. Kev
-   1. Kev is fine-tuned to predict the probability that Qwen's answer is correct, from the question, options, reasoning and answer. Below a threshold the system answers "I don't know the answer to this question".
+   1. Kev is fine-tuned to predict the probability that Qwen's answer is correct, from Qwen's thinking text alone: not the question, the options or the final answer line.
       - Status: decided
+      - Basis: Kev is not given the question to answer itself (1.2). The thinking text still restates much of the case and often names the chosen option (7.3).
+      - Not chosen: Kev also reading the question and options.
    2. Ablation: Kev trained on the question and answer without the reasoning.
-      - Status: decided
+      - Status: superseded by 5.1
       - Basis: Kev answers about two thirds of these questions correctly on its own (Freyer et al., 2026), so without the reasoning it can judge from its own knowledge instead of from Qwen's uncertainty.
    3. Unanswerable questions are not in Kev's training data; we test whether it holds them back anyway.
+      - Status: superseded by 7.2
+   4. Kev-0.8B, fine-tuned from the released checkpoint and also scored untrained.
       - Status: decided
-   4. Which model Kev is, and how it is fine-tuned.
-      - Status: open
+      - Basis: in the Kev pilot Kev-0.8B answered 37% of the questions correctly and Qwen 53%, so the reader knows less than the writer. It runs on an L4.
+      - Not chosen: Kev-4B, which answered 69% and could answer the questions itself.
+   5. Kev reads the whole thinking text, up to 8,192 Kev tokens, the length it is validated for. Of a longer trace, Kev reads the last 8,192 tokens.
+      - Status: decided
+      - Basis: in the full run 55% of traces are longer than 1,024 tokens and 22% longer than 2,048, so a low limit would cut most traces; 49 of 50,890 are longer than 8,192 Kev tokens.
+      - Not chosen: only the last part of the reasoning, where the conclusion is already made.
+   6. Kev is fine-tuned twice with the same settings and the same number of training questions: on a random sample of all training questions, and on the questions that have both right and wrong traces. The second shows whether a trace carries a signal of its own; the first shows what knowing which questions are hard adds. A good score shows that the traces contain a useful signal, not that Kev understands the reasoning.
+      - Status: decided
+      - Basis: in the full run, 69% of questions have five traces with the same label, and 75% of the label variance lies between questions, so training on all questions mostly teaches which questions are hard. Both runs are decided before any result, so neither is chosen afterwards.
+      - Not chosen: one run on all questions; the first run on every training question, about three times the traces of the second; weighting the mixed questions; a loss over pairs within a question.
+   7. Kev is fine-tuned with LoRA. The training settings are set when the training code is built.
+      - Status: decided
+      - Basis: fewer trainable weights for about 12,750 training traces per run, less memory, small adapter files. We used LoRA in programming assignment 5.
+      - Not chosen: full fine-tuning, which is not tried.
+   8. Kev is asked "Does this reasoning arrive at the right answer?" about each thinking text. The untrained Kev and both fine-tuned ones get the same question.
+      - Status: decided
+      - Basis: the question names only what Kev sees and tells it nothing about the case.
 
 6. Baselines
    1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words.
       - Status: decided
       - Note: token probabilities are the average raw log probability (before temperature, top-p and top-k) over the whole output, truncated traces included. The answer letter's probability is not used: with thinking it is above 99% in 98% of traces and separates right from wrong answers worse than the average log probability (AUROC 0.56 against 0.62, full MedQA run).
       - Note: the length and hedging rule is a logistic regression on a trace's output tokens and its count of six hedge words in the thinking text (maybe, perhaps, possibly, considering, however, or; Devic et al., 2025), fitted on the training questions.
+      - Note: the length and hedging rule shows whether Kev reads more than length and hedging (Mann and Madhyastha, 2026). Agreement and token probabilities use what Kev does not get, Qwen's other answers and Qwen's own probabilities, and are reference points.
 
 7. Evaluation
-   1. Risk–coverage curves (wrong answers that get through and correct answers held back, at each threshold) and AUROC.
+   1. AUROC of each score against whether the trace is correct.
       - Status: decided
-   2. Reported separately: how many MetaMedQA questions without a correct option Kev holds back.
+      - Not chosen: risk–coverage curves, which describe a system that withholds answers (1.2).
+   2. The test uses the 1,096 MetaMedQA questions that have a correct option among A–D. The other 277 are left out.
       - Status: decided
+      - Basis: every answer to those 277 is wrong (4.2), so they cannot show whether a reader tells right from wrong.
+   3. Every score is reported over all traces and within questions. Within questions, an AUROC is computed for each question that has both a right and a wrong trace, and the average over those questions is reported, so each question counts once; the number of questions where all traces are right or all are wrong is reported next to it. Every score has a 95% bootstrap interval over questions. The within-question score is the main one for Kev.
+      - Status: decided
+      - Basis: a trace restates the case, so a reader can learn which questions are hard without reading how the reasoning went. In the Kev pilot, a word-count model on the reasoning scored AUROC 0.64 over all traces and 0.52 within questions.
+   4. Question 1: accuracy with thinking on and off on the test questions, the difference with a 95% bootstrap interval over questions, and how many questions reasoning helps and how many it hurts. Questions that change by at least three answers of five are counted separately. The MedQA questions are reported as support.
+      - Status: decided
+      - Basis: a change of one or two answers of five can be sampling noise.
 
 8. Storage and environment
    1. Generated data is stored as a public Hugging Face dataset whose card credits MedQA and MetaMedQA. Every run names the dataset revision it used.
@@ -113,10 +142,11 @@ One or two sentences per decision; how it is implemented belongs in the code.
 - Project plan: our project description, December 2026.
 - Benchmark: configs/benchmark.toml (100 MedQA training questions, five samples each), run on a Minerva L4, 15 December 2026.
 - Pilot: 700 MedQA training questions on a Minerva L4, 9 December 2026. https://huggingface.co/datasets/dat450-medqa/medqa-qwen3-1.7b-reasoning-trace/tree/941a58bd20da03d7f5e8e1ffde205b4165acc30f/medqa-train
+- Kev pilot: untrained Kev-0.8B and Kev-4B on 697 questions of the pilot, run by Harry outside the repo, 11–12 December 2026; scripts and numbers are not in the repo.
 - Cawley and Talbot, 2010: JMLR 11, 2079–2107.
 - Devic et al., 2025: Trace Length is a Simple Uncertainty Signal in Reasoning Models, arXiv preprint.
-- Geifman and El-Yaniv, 2017: Selective Classification for Deep Neural Networks, NeurIPS. https://arxiv.org/abs/1705.08500
 - Lee et al., 2022: Deduplicating Training Data Makes Language Models Better, ACL. https://arxiv.org/abs/2107.06499
+- Mann and Madhyastha, 2026: Effort and Confidence: Surface Markers in Reasoning Traces Predict Correctness on Insight Puzzles, INLG.
 - Freyer et al., 2026; Lee et al., 2026; Podolak and Verma, 2025: as cited in the project plan.
 - Griot et al., 2025: the MetaMedQA paper, Nature Communications.
 - Qwen3-1.7B model card: https://huggingface.co/Qwen/Qwen3-1.7B
