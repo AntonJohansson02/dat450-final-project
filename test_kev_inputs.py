@@ -50,16 +50,6 @@ class RecordsOfTests(unittest.TestCase):
         ]
         self.assertEqual(kev_inputs.records_of(records, {0}), records[:2])
 
-    def test_questions_without_a_correct_option_are_left_out(self) -> None:
-        records = [
-            make_record(0, 0, "", "A"),
-            make_record(1, 0, "", "E"),
-            make_record(2, 0, "", "F"),
-            make_record(3, 0, "", "D"),
-        ]
-        kept = kev_inputs.records_with_correct_option(records, LETTERS)
-        self.assertEqual(kept, [records[0], records[3]])
-
 
 class WriteFileTests(unittest.TestCase):
     def test_empty_thinking_texts_are_written_and_counted(self) -> None:

@@ -28,7 +28,7 @@ The two-hour job stops starting chunks after 100 minutes. The remaining 20 minut
 
 `output_token_ids` and `output_logprobs` cover every sampled token, including any stop token. Each row of `option_logprobs` holds the raw log probabilities of the space-prefixed letters in config order for one output token. With thinking on, the rows start after `</think>` and are empty if that delimiter is missing. With thinking off, they start at the first output token. Truncated outputs have an empty table in both modes.
 
-## Evaluating on MedQA
+## Evaluating
 
 Run `python evaluate.py configs/evaluate-validation.toml` in the project environment, or use this CPU-only command without installing vLLM.
 
@@ -36,9 +36,9 @@ Run `python evaluate.py configs/evaluate-validation.toml` in the project environ
 uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-learn==1.10.0 --with numpy==2.3.5 --with datasets==5.2.0 python evaluate.py configs/evaluate-validation.toml
 ```
 
-The thinking comparison uses all MedQA training questions. Reader scores use the validation questions after overlap removal. The script saves `results.json`, both config files and the commit of this repository (`commit.txt`) in `output_dir`.
+With `evaluated_questions = "validation"`, the thinking comparison uses all MedQA training questions and reader scores use the validation questions after overlap removal. `configs/evaluate-test.toml` sets `evaluated_questions = "test"`: both then use the 1,096 MetaMedQA questions with a correct option among A–D, and the baselines are fitted on the training questions as for validation. Run it only after every setting is fixed on validation (2.2). The script saves `results.json`, both config files and the commit of this repository (`commit.txt`) in `output_dir`.
 
-Under `[kev_scores]`, give the released model one JSONL path, `untrained = "outputs/kev-score-untrained-validation/scores.jsonl"`, and each fine-tuning setting the list of its runs' paths, `mixed = ["outputs/kev-score-mixed-seed0-validation/scores.jsonl", ...]`. Each validation trace needs one row per file with `question_index`, `sample_index` and a finite `score` (higher predicts correct). A setting is reported as the mean of its runs' results within each bootstrap draw, with each run's estimate next to it, and its differences from the baselines, from `untrained` and from the settings listed before it use the same means.
+Under `[kev_scores]`, give the released model one JSONL path, `untrained = "outputs/kev-score-untrained-validation/scores.jsonl"`, and each fine-tuning setting the list of its runs' paths, `mixed = ["outputs/kev-score-mixed-seed0-validation/scores.jsonl", ...]`. Each evaluated trace needs one row per file with `question_index`, `sample_index` and a finite `score` (higher predicts correct). A setting is reported as the mean of its runs' results within each bootstrap draw, with each run's estimate next to it, and its differences from the baselines, from `untrained` and from the settings listed before it use the same means.
 
 ## Reading traces with Kev
 
@@ -71,7 +71,7 @@ sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_score.py configs/kev
 
 The test traces are scored now but evaluated only after every setting is fixed on validation (2.2).
 
-Kev's limit of 8,192 tokens holds the trace alone; the question comes on top. A longer trace is shortened to its last tokens that fit before training and scoring. A job stops if its output folder already holds a model or scores, so a finished run is never overwritten. Each step saves its config and the commit of this repository next to its output; training and scoring also save the SHA-256 of their input file and their counts in `run.json`. To evaluate, copy the `outputs/kev-score-*/` folders back and list each `scores.jsonl` under `[kev_scores]`.
+Kev's limit of 8,192 tokens holds the trace alone; the question comes on top. A longer trace is shortened to its last tokens that fit before training and scoring. A job stops if its output folder already holds a model or scores, so a finished run is never overwritten. Each step saves its config and the commit of this repository next to its output; training and scoring also save the SHA-256 of their input file and their counts in `run.json`. To evaluate, copy the `outputs/kev-score-*/` folders back and list each validation `scores.jsonl` under `[kev_scores]`; `configs/evaluate-test.toml` already lists the test ones.
 
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 

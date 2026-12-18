@@ -1,0 +1,32 @@
+split_config = "configs/medqa-split.toml"
+output_dir = "outputs/evaluation-test"
+evaluated_questions = "test"
+test_no_thinking_run = "metamedqa-no-thinking"
+
+bootstrap_seed = 0
+bootstrap_draws = 1000
+confidence = 0.95
+
+[tfidf]
+lowercase = true
+token_pattern = '(?u)\b\w\w+\b'
+ngram_range = [1, 2]
+min_df = 2
+sublinear_tf = true
+norm = "l2"
+C = 1.0
+max_iter = 2000
+
+# Map "untrained" to the released checkpoint's JSONL path and each fine-tuning setting to a list of its runs' paths.
+[kev_scores]
+untrained = "outputs/kev-score-untrained-test/scores.jsonl"
+random = [
+    "outputs/kev-score-random-seed0-test/scores.jsonl",
+    "outputs/kev-score-random-seed1-test/scores.jsonl",
+    "outputs/kev-score-random-seed2-test/scores.jsonl",
+]
+mixed = [
+    "outputs/kev-score-mixed-seed0-test/scores.jsonl",
+    "outputs/kev-score-mixed-seed1-test/scores.jsonl",
+    "outputs/kev-score-mixed-seed2-test/scores.jsonl",
+]

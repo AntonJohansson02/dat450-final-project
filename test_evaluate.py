@@ -276,7 +276,7 @@ class PairedRunTests(unittest.TestCase):
         self.config = CONFIG | {
             "bootstrap_draws": 2, "kev_scores": {}, "sample_seed": 0, "tfidf": {"min_df": 2},
             "trace_dataset": "synthetic", "trace_revision": "abc", "thinking_run": "medqa-train",
-            "no_thinking_run": "medqa-train-no-thinking",
+            "no_thinking_run": "medqa-train-no-thinking", "evaluated_questions": "validation",
         }
         self.thinking_run = run(True)
         runs = [run(False), self.thinking_run]
@@ -350,6 +350,100 @@ class PairedRunTests(unittest.TestCase):
     def test_an_empty_setting_fails(self) -> None:
         with self.assertRaisesRegex(ValueError, "No score files"):
             evaluate.evaluate(self.config | {"kev_scores": {"setting": []}})
+
+
+def trace_run(outputs: str, golds: str, thinking: bool) -> tuple[dict, list[list[dict]]]:
+    settings = {
+        "question_count": len(golds),
+        "samples_per_question": 5,
+        "option_letters": ["A", "B"],
+        "enable_thinking": thinking,
+    }
+    chunk = answers(outputs, thinking)
+    for index, row in enumerate(chunk):
+        row.update(
+            question_index=index // 5, sample_index=index % 5,
+            question=str(index // 5), options={}, gold=golds[index // 5],
+            output_token_ids=[1], output_logprobs=[-1.0 - index], option_logprobs=[],
+        )
+    return settings, [chunk[::-1]]
+
+
+class TestQuestionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        kev_path = folder / "untrained.jsonl"
+        rows = []
+        for question in (0, 2):
+            for sample in range(5):
+                rows.append({"question_index": question, "sample_index": sample, "score": sample})
+        kev_path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        self.config = CONFIG | {
+            "bootstrap_draws": 2, "kev_scores": {"untrained": str(kev_path)}, "sample_seed": 0, "tfidf": {"min_df": 2},
+            "trace_dataset": "synthetic", "trace_revision": "abc", "thinking_run": "medqa-train",
+            "no_thinking_run": "medqa-train-no-thinking", "evaluated_questions": "test",
+            "test_run": "metamedqa", "test_no_thinking_run": "metamedqa-no-thinking",
+        }
+        self.test_on = trace_run("AAAAB" "AAAAA" "BBAAA", "AEB", True)
+        runs = [
+            trace_run("AABBB" * 3, "AAA", False),
+            trace_run("AABBB" * 3, "AAA", True),
+            trace_run("AABBB" "BBBBB" "BBBBB", "AEB", False),
+            self.test_on,
+        ]
+        self.read = self.enterContext(patch.object(evaluate.traces, "read_chunks", side_effect=runs))
+        self.enterContext(patch.object(evaluate, "validation_split", return_value=({1, 2}, {0}, {})))
+
+        def constant(
+            training: list[dict], training_labels: list[bool], records: list[dict], *tfidf: dict
+        ) -> list[float]:
+            return [0.5] * len(records)
+
+        self.fit = self.enterContext(patch.object(evaluate.baselines, "length_and_hedge_scores", side_effect=constant))
+        self.tfidf = self.enterContext(patch.object(evaluate.baselines, "tfidf_scores", side_effect=constant))
+
+    def test_readers_and_thinking_use_the_test_questions_with_a_correct_option(self) -> None:
+        results = evaluate.evaluate(self.config)
+        names = [call.args[2] for call in self.read.call_args_list]
+        self.assertEqual(names, ["medqa-train-no-thinking", "medqa-train", "metamedqa-no-thinking", "metamedqa"])
+        self.assertNotIn("validation", results)
+        self.assertEqual(results["split"], {"test": 2, "test_without_correct_option": 1})
+        self.assertEqual(results["test"]["questions"], 2)
+        self.assertEqual(results["test"]["mixed"], 2)
+        self.assertIn("untrained", results["test"]["methods"])
+        thinking = results["thinking"]
+        self.assertEqual(thinking["questions"], 2)
+        self.assertEqual(thinking["thinking"]["accuracy"]["estimate"], 6 / 10)
+        self.assertEqual(thinking["no_thinking"]["accuracy"]["estimate"], 7 / 10)
+        self.assertEqual(thinking["better"], 1)
+        self.assertEqual(thinking["worse_by_at_least_three"], 1)
+
+    def test_baselines_are_fitted_on_the_training_questions_and_score_the_test_traces(self) -> None:
+        evaluate.evaluate(self.config)
+        training, training_labels, records = self.fit.call_args.args
+        self.assertEqual([row["question_index"] for row in training], [1] * 5 + [2] * 5)
+        self.assertEqual([row["question_index"] for row in records], [0] * 5 + [2] * 5)
+        expected_logprobs = [-1.0, -2.0, -3.0, -4.0, -5.0, -11.0, -12.0, -13.0, -14.0, -15.0]
+        self.assertEqual([row["mean_logprob"] for row in records], expected_logprobs)
+        self.assertEqual(self.tfidf.call_count, 2)
+        for call in self.tfidf.call_args_list:
+            self.assertEqual([row["question_index"] for row in call.args[2]], [0] * 5 + [2] * 5)
+
+    def test_rejects_different_test_questions_at_the_same_index(self) -> None:
+        _, chunks = self.test_on
+        for row in chunks[0]:
+            if row["question_index"] == 2:
+                row["question"] = "A different question"
+        with self.assertRaisesRegex(ValueError, "Mismatched MetaMedQA runs"):
+            evaluate.evaluate(self.config)
+
+    def test_rejects_a_different_answer_key_for_a_question_left_out(self) -> None:
+        _, chunks = self.test_on
+        for row in chunks[0]:
+            if row["question_index"] == 1:
+                row["gold"] = "C"
+        with self.assertRaisesRegex(ValueError, "Mismatched MetaMedQA runs"):
+            evaluate.evaluate(self.config)
 
 
 class ConfigTests(unittest.TestCase):
