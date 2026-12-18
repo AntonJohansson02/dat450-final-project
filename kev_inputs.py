@@ -33,14 +33,6 @@ def records_of(records: list[dict], questions: set[int]) -> list[dict]:
     return selected
 
 
-def records_with_correct_option(records: list[dict], option_letters: list[str]) -> list[dict]:
-    selected = []
-    for record in records:
-        if record["gold"] in option_letters:
-            selected.append(record)
-    return selected
-
-
 def write_training_file(
     path: Path,
     records: list[dict],
@@ -94,7 +86,7 @@ def main() -> None:
     test_run, test_records = traces.read_run(config["trace_dataset"], config["trace_revision"], config["test_run"])
     if test_run["option_letters"] != option_letters or not test_run["enable_thinking"]:
         raise ValueError("Test run with other option letters or without thinking")
-    test = records_with_correct_option(test_records, option_letters)
+    test = labels.records_with_correct_option(test_records, option_letters)
     test_questions = set()
     for record in test:
         test_questions.add(record["question_index"])

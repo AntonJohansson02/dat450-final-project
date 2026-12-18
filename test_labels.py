@@ -62,6 +62,11 @@ class LabelTests(unittest.TestCase):
         record = {"finish_reason": "stop", "output": "Answer: A", "gold": "E"}
         self.assertFalse(labels.is_correct(record, self.letters, False))
 
+    def test_questions_without_a_correct_option_are_left_out(self) -> None:
+        records = [{"gold": "A"}, {"gold": "E"}, {"gold": "F"}, {"gold": "D"}]
+        kept = labels.records_with_correct_option(records, self.letters)
+        self.assertEqual(kept, [records[0], records[3]])
+
     def test_accuracy_summary(self) -> None:
         records = [
             {"finish_reason": "stop", "output": "Answer: A", "gold": "A"},

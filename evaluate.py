@@ -213,16 +213,13 @@ def validation_split(questions: list[str], config: dict) -> tuple[set[int], set[
     return set(kept_training), set(kept_validation), counts
 
 
-def read_medqa(config: dict, thinking: bool, validation: set[int]) -> tuple[dict, list[dict]]:
-    name = config["thinking_run"] if thinking else config["no_thinking_run"]
-    if name not in ("medqa-train", "medqa-train-no-thinking"):
-        raise ValueError("Validation reads only MedQA training runs")
+def read_traces(config: dict, name: str, thinking: bool, scored: set[int]) -> tuple[dict, list[dict]]:
     run, chunks = traces.read_chunks(config["trace_dataset"], config["trace_revision"], name)
     if run["enable_thinking"] != thinking or run["samples_per_question"] != 5:
         raise ValueError(f"Unexpected thinking mode or sample count in {name}")
     records = []
     for chunk in chunks:
-        selected = [row for row in chunk if row["question_index"] in validation]
+        selected = [row for row in chunk if row["question_index"] in scored]
         for row, score in zip(selected, baselines.mean_logprob_scores(selected), strict=True):
             row["mean_logprob"] = score
         for row in chunk:
@@ -232,51 +229,86 @@ def read_medqa(config: dict, thinking: bool, validation: set[int]) -> tuple[dict
     return run, records
 
 
-def evaluate(config: dict) -> dict:
-    run, off = read_medqa(config, False, set())
-    questions = [row["question"] for row in off if row["sample_index"] == 0]
-    training, validation, counts = validation_split(questions, config)
-    thinking_run, on = read_medqa(config, True, validation)
-    if thinking_run["option_letters"] != run["option_letters"]:
-        raise ValueError("Mismatched option letters")
+def read_medqa(config: dict, thinking: bool, validation: set[int]) -> tuple[dict, list[dict]]:
+    name = config["thinking_run"] if thinking else config["no_thinking_run"]
+    if name not in ("medqa-train", "medqa-train-no-thinking"):
+        raise ValueError("Expected the MedQA training runs")
+    return read_traces(config, name, thinking, validation)
+
+
+def check_pairs(on: list[dict], off: list[dict], dataset: str) -> None:
     paired_fields = ("question_index", "sample_index", "question", "options", "gold")
     for first, second in zip(on, off, strict=True):
         if any(first[key] != second[key] for key in paired_fields):
-            raise ValueError(f"Mismatched MedQA runs at {trace_key(first)}")
-    comparison = thinking_comparison(on, off, run, config)
-    train = [row for row in on if row["question_index"] in training]
-    valid = [row for row in on if row["question_index"] in validation]
+            raise ValueError(f"Mismatched {dataset} runs at {trace_key(first)}")
+
+
+def read_test(config: dict, option_letters: list[str]) -> tuple[dict, list[dict], list[dict], dict]:
+    off_run, off_records = read_traces(config, config["test_no_thinking_run"], False, set())
+    off = labels.records_with_correct_option(off_records, option_letters)
+    questions = {row["question_index"] for row in off}
+    run, on_records = read_traces(config, config["test_run"], True, questions)
+    on = labels.records_with_correct_option(on_records, option_letters)
+    if run["option_letters"] != option_letters or off_run["option_letters"] != option_letters:
+        raise ValueError("Test runs with other option letters")
+    check_pairs(on_records, off_records, "MetaMedQA")
+    all_questions = {row["question_index"] for row in off_records}
+    counts = {"test": len(questions), "test_without_correct_option": len(all_questions) - len(questions)}
+    return run | {"question_count": len(questions)}, on, off, counts
+
+
+def evaluate(config: dict) -> dict:
+    evaluated_questions = config["evaluated_questions"]
+    if evaluated_questions not in ("validation", "test"):
+        raise ValueError("evaluated_questions must be validation or test")
+    run, off = read_medqa(config, False, set())
+    questions = [row["question"] for row in off if row["sample_index"] == 0]
+    training, validation, counts = validation_split(questions, config)
+    scored = validation if evaluated_questions == "validation" else set()
+    thinking_run, on = read_medqa(config, True, scored)
+    if thinking_run["option_letters"] != run["option_letters"]:
+        raise ValueError("Mismatched option letters")
+    check_pairs(on, off, "MedQA")
     letters = run["option_letters"]
     samples = run["samples_per_question"]
+    if evaluated_questions == "validation":
+        comparison = thinking_comparison(on, off, run, config)
+        evaluated = [row for row in on if row["question_index"] in validation]
+    else:
+        test_run, test_on, test_off, test_counts = read_test(config, letters)
+        counts |= test_counts
+        comparison = thinking_comparison(test_on, test_off, test_run, config)
+        evaluated = test_on
+    train = [row for row in on if row["question_index"] in training]
     train_labels = [labels.is_correct(row, letters, True) for row in train]
-    correct = np.array([labels.is_correct(row, letters, True) for row in valid]).reshape(-1, samples)
+    correct = np.array([labels.is_correct(row, letters, True) for row in evaluated]).reshape(-1, samples)
     kev = {}
     for name, paths in config["kev_scores"].items():
         if isinstance(paths, str):
-            kev[name] = read_kev_scores(Path(paths), valid)
+            kev[name] = read_kev_scores(Path(paths), evaluated)
             continue
         if not paths:
             raise ValueError(f"No score files for Kev setting {name}")
         if len(set(paths)) != len(paths):
             raise ValueError(f"Repeated score file for Kev setting {name}")
-        kev[name] = [read_kev_scores(Path(path), valid) for path in paths]
+        kev[name] = [read_kev_scores(Path(path), evaluated) for path in paths]
     references = {
-        "agreement": baselines.agreement_scores(valid, letters, True, samples),
-        "mean_logprob": [row["mean_logprob"] for row in valid],
-        "length_and_hedging": baselines.length_and_hedge_scores(train, train_labels, valid),
+        "agreement": baselines.agreement_scores(evaluated, letters, True, samples),
+        "mean_logprob": [row["mean_logprob"] for row in evaluated],
+        "length_and_hedging": baselines.length_and_hedge_scores(train, train_labels, evaluated),
     }
     mixed = split.mixed_questions(train, letters)
     sampled = split.sample_questions(training, len(mixed), config["sample_seed"])
     for name, questions in [("tfidf_random", sampled), ("tfidf_mixed", mixed)]:
         rows = [row for row in train if row["question_index"] in questions]
         row_labels = [labels.is_correct(row, letters, True) for row in rows]
-        references[name] = baselines.tfidf_scores(rows, row_labels, valid, config["tfidf"])
+        references[name] = baselines.tfidf_scores(rows, row_labels, evaluated, config["tfidf"])
     if kev.keys() & references.keys():
         raise ValueError("Kev names must differ from baseline names")
     return {
         "thinking": comparison,
         "split": counts,
-        "validation": reader_comparison(correct, references, kev, config),
+        evaluated_questions: reader_comparison(correct, references, kev, config),
     }
 
 
@@ -310,9 +342,15 @@ def display_runs(score: dict) -> str:
     return " ".join(estimates)
 
 
-def print_summary(results: dict) -> None:
+def print_summary(results: dict, evaluated_questions: str) -> None:
     thinking = results["thinking"]
-    print(f"MedQA accuracy on {thinking['questions']} questions")
+    if evaluated_questions == "test":
+        print(
+            f"MetaMedQA accuracy on {thinking['questions']} test questions; "
+            f"{results['split']['test_without_correct_option']} without a correct option among A-D left out"
+        )
+    else:
+        print(f"MedQA accuracy on {thinking['questions']} questions")
     for name in ("thinking", "no_thinking"):
         mode = thinking[name]
         print(f"{name:20} {display(mode['accuracy'])}  parsed only {display(mode['parsed_accuracy'])}")
@@ -334,15 +372,15 @@ def print_summary(results: dict) -> None:
         f"With thinking, {thinking['all_wrong_to_some_right']} of {without[0]} all-wrong questions get a right answer "
         f"and {thinking['all_right_to_some_wrong']} of {without[-1]} all-right questions get a wrong one."
     )
-    valid = results["validation"]
+    readers = results[evaluated_questions]
     print(
-        f"\nValidation on {valid['questions']} questions: {valid['mixed']} mixed, "
-        f"{valid['all_right']} all right, {valid['all_wrong']} all wrong"
+        f"\n{evaluated_questions.capitalize()} on {readers['questions']} questions: {readers['mixed']} mixed, "
+        f"{readers['all_right']} all right, {readers['all_wrong']} all wrong"
     )
-    print(f"Best of five: random {display(valid['random'])}, perfect {display(valid['perfect'])}")
+    print(f"Best of five: random {display(readers['random'])}, perfect {display(readers['perfect'])}")
     print(f"{'Method':28} {'Within AUROC':23} {'Overall AUROC':23} Best of five")
-    rows = list(valid["methods"].items())
-    for difference in valid["differences"]:
+    rows = list(readers["methods"].items())
+    for difference in readers["differences"]:
         rows.append((f"{difference['method']} - {difference['reference']}", difference))
     for name, values in rows:
         print(
@@ -369,7 +407,7 @@ def main() -> None:
     (output / "commit.txt").write_text(commit.code_commit() + "\n", encoding="utf-8")
     (output / "results.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(f"{config['confidence']:.0%} intervals from {config['bootstrap_draws']} question resamples")
-    print_summary(results)
+    print_summary(results, config["evaluated_questions"])
     print(f"Full results and config in {output}")
 
 

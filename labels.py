@@ -26,6 +26,14 @@ def is_correct(record: dict, option_letters: list[str], thinking: bool) -> bool:
     return parse_answer(record, option_letters, thinking) == record["gold"]
 
 
+def records_with_correct_option(records: list[dict], option_letters: list[str]) -> list[dict]:
+    selected = []
+    for record in records:
+        if record["gold"] in option_letters:
+            selected.append(record)
+    return selected
+
+
 def accuracy_summary(
     records: list[dict],
     option_letters: list[str],

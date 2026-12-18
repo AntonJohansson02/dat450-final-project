@@ -1,5 +1,6 @@
 split_config = "configs/medqa-split.toml"
 output_dir = "outputs/evaluation-validation"
+evaluated_questions = "validation"
 
 bootstrap_seed = 0
 bootstrap_draws = 1000
