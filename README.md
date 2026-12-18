@@ -38,7 +38,7 @@ uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-le
 
 The thinking comparison uses all MedQA training questions. Reader scores use the validation questions after overlap removal. The script saves `results.json`, both config files and the commit of this repository (`commit.txt`) in `output_dir`.
 
-For each Kev model, add a name and JSONL path under `[kev_scores]`, for example `untrained = "outputs/untrained.jsonl"`. Each validation trace needs one row with `question_index`, `sample_index` and a finite `score` (higher predicts correct). The script compares every other Kev model with `untrained` when supplied.
+Under `[kev_scores]`, give the released model one JSONL path, `untrained = "outputs/kev-score-untrained-validation/scores.jsonl"`, and each fine-tuning setting the list of its runs' paths, `mixed = ["outputs/kev-score-mixed-seed0-validation/scores.jsonl", ...]`. Each validation trace needs one row per file with `question_index`, `sample_index` and a finite `score` (higher predicts correct). A setting is reported as the mean of its runs' results within each bootstrap draw, with each run's estimate next to it, and its differences from the baselines, from `untrained` and from the settings listed before it use the same means.
 
 ## Reading traces with Kev
 
@@ -69,7 +69,7 @@ sbatch --gres=gpu:L40s:1 minerva-kev.sh kev_train.py configs/kev-train-mixed-see
 sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_score.py configs/kev-score-mixed-seed0-validation.toml
 ```
 
-The fine-tuned runs are evaluated once decision 7.6 is built into `evaluate.py`. The test traces are scored now but evaluated only after every setting is fixed on validation (2.2).
+The test traces are scored now but evaluated only after every setting is fixed on validation (2.2).
 
 Kev's limit of 8,192 tokens holds the trace alone; the question comes on top. A longer trace is shortened to its last tokens that fit before training and scoring. A job stops if its output folder already holds a model or scores, so a finished run is never overwritten. Each step saves its config and the commit of this repository next to its output; training and scoring also save the SHA-256 of their input file and their counts in `run.json`. To evaluate, copy the `outputs/kev-score-*/` folders back and list each `scores.jsonl` under `[kev_scores]`.
 

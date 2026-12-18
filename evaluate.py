@@ -133,10 +133,24 @@ def reader_comparison(correct: np.ndarray, references: dict, kev: dict, config: 
         "differences": [],
     }
     methods = {}
-    for name, scores in (references | kev).items():
+    for name, scores in references.items():
         values = reader_scores(correct, np.array(scores).reshape(correct.shape), draws)
         methods[name] = values
         result["methods"][name] = {key: interval(value, confidence) for key, value in values.items()}
+    for name, scores in kev.items():
+        setting = np.array(scores)
+        run_values = []
+        for run_scores in setting.reshape(-1, *correct.shape):
+            run_values.append(reader_scores(correct, run_scores, draws))
+        values = {}
+        for key in run_values[0]:
+            values[key] = np.mean([run[key] for run in run_values], axis=0)
+        methods[name] = values
+        result["methods"][name] = {key: interval(value, confidence) for key, value in values.items()}
+        if setting.ndim == 2:
+            for key in values:
+                run_estimates = [interval(run[key], confidence)["estimate"] for run in run_values]
+                result["methods"][name][key]["runs"] = run_estimates
 
     previous_tuned = []
     for name in kev:
@@ -236,7 +250,16 @@ def evaluate(config: dict) -> dict:
     samples = run["samples_per_question"]
     train_labels = [labels.is_correct(row, letters, True) for row in train]
     correct = np.array([labels.is_correct(row, letters, True) for row in valid]).reshape(-1, samples)
-    kev = {name: read_kev_scores(Path(path), valid) for name, path in config["kev_scores"].items()}
+    kev = {}
+    for name, paths in config["kev_scores"].items():
+        if isinstance(paths, str):
+            kev[name] = read_kev_scores(Path(paths), valid)
+            continue
+        if not paths:
+            raise ValueError(f"No score files for Kev setting {name}")
+        if len(set(paths)) != len(paths):
+            raise ValueError(f"Repeated score file for Kev setting {name}")
+        kev[name] = [read_kev_scores(Path(path), valid) for path in paths]
     references = {
         "agreement": baselines.agreement_scores(valid, letters, True, samples),
         "mean_logprob": [row["mean_logprob"] for row in valid],
@@ -280,6 +303,13 @@ def display(score: dict) -> str:
     return f"{estimate} [{lower:.3f}, {upper:.3f}]"
 
 
+def display_runs(score: dict) -> str:
+    estimates = []
+    for estimate in score["runs"]:
+        estimates.append("undefined" if estimate is None else f"{estimate:.3f}")
+    return " ".join(estimates)
+
+
 def print_summary(results: dict) -> None:
     thinking = results["thinking"]
     print(f"MedQA accuracy on {thinking['questions']} questions")
@@ -319,6 +349,11 @@ def print_summary(results: dict) -> None:
             f"{name:28} {display(values['within_auroc']):23} {display(values['overall_auroc']):23} "
             f"{display(values['best_of_five'])}"
         )
+        if "runs" in values["within_auroc"]:
+            print(
+                f"{'  runs':28} {display_runs(values['within_auroc']):23} {display_runs(values['overall_auroc']):23} "
+                f"{display_runs(values['best_of_five'])}"
+            )
 
 
 def main() -> None:

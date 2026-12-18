@@ -138,6 +138,65 @@ class ReaderTests(unittest.TestCase):
             np.testing.assert_allclose(opposite["interval"], [-0.95, 0.95])
 
 
+class SettingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.correct = np.array([
+            [1, 0, 0, 1, 0],
+            [1, 1, 0, 0, 0],
+            [0, 0, 1, 1, 1],
+            [1, 0, 1, 0, 0],
+        ], dtype=bool)
+        self.runs = [
+            [5, 1, 2, 4, 3] + [2, 5, 1, 3, 4] + [1, 2, 5, 4, 3] + [4, 3, 1, 5, 2],
+            [1, 2, 3, 4, 5] + [5, 4, 3, 2, 1] + [3, 1, 4, 5, 2] + [2, 5, 4, 1, 3],
+            [3, 5, 1, 2, 4] + [4, 1, 5, 2, 3] + [5, 4, 3, 2, 1] + [1, 2, 3, 5, 4],
+        ]
+        self.config = CONFIG | {"bootstrap_draws": 50}
+
+    def test_three_identical_runs_give_the_result_of_one(self) -> None:
+        one = evaluate.reader_comparison(self.correct, {}, {"single": self.runs[0]}, self.config)
+        three = evaluate.reader_comparison(self.correct, {}, {"setting": [self.runs[0]] * 3}, self.config)
+        for metric in ("within_auroc", "overall_auroc", "best_of_five"):
+            single = one["methods"]["single"][metric]
+            setting = three["methods"]["setting"][metric]
+            self.assertNotIn("runs", single)
+            self.assertAlmostEqual(setting["estimate"], single["estimate"])
+            np.testing.assert_allclose(setting["interval"], single["interval"])
+            self.assertEqual(setting["undefined_draws"], single["undefined_draws"])
+            self.assertEqual(setting["runs"], [single["estimate"]] * 3)
+
+    def test_the_mean_is_the_average_of_the_run_estimates(self) -> None:
+        result = evaluate.reader_comparison(self.correct, {}, {"setting": self.runs}, self.config)
+        for metric in ("within_auroc", "overall_auroc", "best_of_five"):
+            setting = result["methods"]["setting"][metric]
+            for run, scores in zip(setting["runs"], self.runs, strict=True):
+                alone = evaluate.reader_comparison(self.correct, {}, {"run": scores}, self.config)
+                self.assertAlmostEqual(run, alone["methods"]["run"][metric]["estimate"])
+            self.assertAlmostEqual(setting["estimate"], sum(setting["runs"]) / 3)
+            self.assertNotEqual(len(set(setting["runs"])), 1)
+
+    def test_differences_take_the_run_mean_within_each_draw(self) -> None:
+        draws = np.array([[0, 1, 2, 3], [0, 0, 1, 1], [2, 3, 3, 0], [1, 2, 1, 2]])
+        reference = [3, 3, 3, 3, 3] * 4
+        with patch.object(evaluate, "question_draws", return_value=draws):
+            result = evaluate.reader_comparison(
+                self.correct, {"constant": reference}, {"untrained": self.runs[1], "setting": self.runs}, CONFIG
+            )
+        per_run = []
+        for scores in self.runs:
+            per_run.append(evaluate.reader_scores(self.correct, np.array(scores).reshape(4, 5), draws))
+        untrained = per_run[1]
+        constant = evaluate.reader_scores(self.correct, np.array(reference).reshape(4, 5), draws)
+        differences = {(row["method"], row["reference"]): row for row in result["differences"]}
+        for metric in ("within_auroc", "overall_auroc", "best_of_five"):
+            mean = (per_run[0][metric] + per_run[1][metric] + per_run[2][metric]) / 3
+            for other, values in [("untrained", untrained), ("constant", constant)]:
+                paired = mean - values[metric]
+                difference = differences["setting", other][metric]
+                self.assertAlmostEqual(difference["estimate"], paired[0])
+                np.testing.assert_allclose(difference["interval"], np.quantile(paired[1:], [0.025, 0.975]))
+
+
 class KevFileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kev.jsonl"
@@ -269,6 +328,28 @@ class PairedRunTests(unittest.TestCase):
         self.assertEqual(settings, {"min_df": 2})
         self.assertIn("tfidf_random", results["validation"]["methods"])
         self.assertIn("tfidf_mixed", results["validation"]["methods"])
+
+    def test_a_setting_reads_every_run(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paths = []
+        for run in range(2):
+            path = folder / f"run{run}.jsonl"
+            rows = [{"question_index": 0, "sample_index": sample, "score": run + sample} for sample in range(5)]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            paths.append(str(path))
+        config = self.config | {"kev_scores": {"untrained": paths[0], "setting": paths}}
+        results = evaluate.evaluate(config)
+        methods = results["validation"]["methods"]
+        self.assertNotIn("runs", methods["untrained"]["best_of_five"])
+        self.assertEqual(methods["setting"]["best_of_five"]["runs"], [0, 0])
+
+    def test_a_repeated_run_fails(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Repeated score file"):
+            evaluate.evaluate(self.config | {"kev_scores": {"setting": ["run.jsonl", "run.jsonl"]}})
+
+    def test_an_empty_setting_fails(self) -> None:
+        with self.assertRaisesRegex(ValueError, "No score files"):
+            evaluate.evaluate(self.config | {"kev_scores": {"setting": []}})
 
 
 class ConfigTests(unittest.TestCase):
