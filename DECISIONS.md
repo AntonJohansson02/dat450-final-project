@@ -114,6 +114,10 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Note: the length and hedging rule is a logistic regression on a trace's output tokens and its count of six hedge words in the thinking text (maybe, perhaps, possibly, considering, however, or; Devic et al., 2025), fitted on the training questions.
       - Note: the TF-IDF model is a logistic regression on words and word pairs of the thinking text, fitted once on each of Kev's two training sets (5.6), so each fit differs from a Kev run only in the reader.
       - Note: the length and hedging rule shows whether Kev reads more than length and hedging (Mann and Madhyastha, 2026). Agreement and token probabilities use what Kev does not get, Qwen's other answers and Qwen's own probabilities, and are reference points.
+   2. Kev's own knowledge: the released Kev answers each question from the question and options alone, asked "Which option is the correct answer to this medical question?", and a trace's score is Kev's probability for the option Qwen chose, 0 when the answer cannot be read.
+      - Status: proposed
+      - Basis: Kev-0.8B answers 38% of the MedQA training questions by itself (Kev answering run), and a trace restates the case and often names the chosen option (5.1), so Kev reading a trace may judge the answer instead of reading the reasoning. This score uses only Kev's knowledge, so the difference from it separates the two.
+      - Not chosen: Kev's score on the traces split by whether Kev answers the question correctly, which leaves fewer mixed questions in each part; the fine-tuned Kevs answering, which are trained only to judge traces.
 
 7. Evaluation
    1. AUROC of each score against whether the trace is correct.
@@ -156,6 +160,7 @@ One or two sentences per decision; how it is implemented belongs in the code.
 - Pilot: 700 MedQA training questions on a Minerva L4, 9 December 2026. https://huggingface.co/datasets/dat450-medqa/medqa-qwen3-1.7b-reasoning-trace/tree/941a58bd20da03d7f5e8e1ffde205b4165acc30f/medqa-train
 - Kev pilot: untrained Kev-0.8B and Kev-4B on 697 questions of the pilot, run by Harry outside the repo, 11–12 December 2026; scripts and numbers are not in the repo.
 - Kev README: "Fine-Tune on Your Own Data", https://github.com/jaredpalmer/kev at commit 799b730.
+- Kev answering run: untrained Kev-0.8B answering the 10,178 MedQA training questions without a trace on a Minerva L40S, run by Harry outside the repo, 16 December 2026; 3,880 correct.
 - Training test: the 80 longest and 400 random traces on a Minerva L40S, run by Harry outside the repo, 16 December 2026.
 - Cawley and Talbot, 2010: JMLR 11, 2079–2107.
 - Devic et al., 2025: Trace Length is a Simple Uncertainty Signal in Reasoning Models, arXiv preprint.
