@@ -15,5 +15,5 @@ norm = "l2"
 C = 1.0
 max_iter = 2000
 
-# Map each Kev name to a JSONL path. Use "untrained" for the released checkpoint.
+# Map "untrained" to the released checkpoint's JSONL path and each fine-tuning setting to a list of its runs' paths.
 [kev_scores]
