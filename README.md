@@ -50,7 +50,7 @@ All training and scoring runs use the same optimized kernels. Kev's environment 
 uv pip install --python "$KEV_DIR/.venv/bin/python" --no-deps "causal-conv1d @ https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu12torch2.8cxx11abiTRUE-cp313-cp313-linux_x86_64.whl"
 ```
 
-Build the input files on any machine with the command prefix from the evaluation section. They hold the thinking text and label of the training traces Kev learns from and of every validation and test trace.
+Build the input files on any machine with the command prefix from the evaluation section. They hold the thinking text and label of the training traces Kev learns from and of every validation and test trace. `answers-validation.jsonl` and `answers-test.jsonl` hold the question and options of every validation and test question, for Kev answering without a trace (6.2).
 
 ```
 python kev_inputs.py configs/kev-inputs.toml

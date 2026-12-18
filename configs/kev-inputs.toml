@@ -2,3 +2,4 @@ split_config = "configs/medqa-split.toml"
 output_dir = "outputs/kev-inputs"
 
 question = "Does this reasoning arrive at the right answer?"
+answer_question = "Which option is the correct answer to this medical question?"
