@@ -1,20 +1,57 @@
+from __future__ import annotations
+
 import importlib.metadata
 import json
+import math
 import sys
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import commit
 import kev_train
+
+if TYPE_CHECKING:
+    from kev.checkpoint import LoadOptions
+    from kev.model import DecisionModel
+    from transformers import PreTrainedTokenizerBase
+
+
+def load_options(config: dict) -> LoadOptions:
+    import torch
+    from kev.checkpoint import LoadOptions
+
+    dtypes = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
+    return LoadOptions(
+        dtype=dtypes[config["dtype"]],
+        merge=config["merge"],
+        attn=config["attn"],
+        lora_scale=config["lora_scale"],
+        temperature=config["temperature"],
+        backend=config["backend"],
+        cuda_graphs=config["cuda_graphs"],
+        fused=config["fused"],
+    )
+
+
+def score_record(
+    model: DecisionModel, tokenizer: PreTrainedTokenizerBase, record: dict, keys: list[str],
+) -> dict[str, float]:
+    from kev.model import admit
+
+    values = model.probs(admit(model, tokenizer, record))[0].double().tolist()
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("Nonfinite Kev probability")
+    return dict(zip(keys, values, strict=True))
 
 
 def main() -> None:
     import kev
     import torch
-    from kev.checkpoint import Checkpoint, LoadOptions
+    from kev.checkpoint import Checkpoint
     from kev.data import materialize
     from kev.device import select
-    from kev.model import admit, training_context
+    from kev.model import training_context
 
     config_path = Path(sys.argv[1])
     config_bytes = config_path.read_bytes()
@@ -28,17 +65,7 @@ def main() -> None:
     output_path = output_dir / "scores.jsonl"
     kev_train.check_new_output(output_path)
 
-    dtypes = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
-    options = LoadOptions(
-        dtype=dtypes[config["dtype"]],
-        merge=config["merge"],
-        attn=config["attn"],
-        lora_scale=config["lora_scale"],
-        temperature=config["temperature"],
-        backend=config["backend"],
-        cuda_graphs=config["cuda_graphs"],
-        fused=config["fused"],
-    )
+    options = load_options(config)
     device = select("cuda", dtype=options.dtype)
     checkpoint = Checkpoint(config["model"])
     tokenizer, model = checkpoint.load(device, options)
@@ -60,12 +87,11 @@ def main() -> None:
             if kev_train.shorten_request(request, tokenizer, context, config["max_state"]):
                 shortened += 1
             record = materialize(request)
-            probabilities = model.probs(admit(model, tokenizer, record))[0]
-            keys = record["questions"][0]["keys"]
+            probabilities = score_record(model, tokenizer, record, record["questions"][0]["keys"])
             score_row = {
                 "question_index": row["question_index"],
                 "sample_index": row["sample_index"],
-                "score": float(probabilities[keys.index("true")]),
+                "score": probabilities["true"],
             }
             target.write(json.dumps(score_row) + "\n")
             traces += 1
