@@ -105,6 +105,41 @@ sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_answer.py configs/ke
 
 Copy the `outputs/kev-answer-*/` folders back. The evaluation configs list them under `[kev_answers]`, and each trace's score is Kev's probability for the option Qwen chose.
 
+## Exploratory Kev comparison on MedQA validation
+
+Use the project environment (`uv sync --frozen`) for preparation and evaluation. Use separate frozen Kev environments for scoring, at commit `799b730ac52de0933323fadb5174f7e639e52242`. The two readers share the same 645 mixed questions. Every trace reaches 200 Qwen tokens, so the early comparison covers all 3,225 traces. Preparation preserves the original 400- and 800-token fields solely to verify the archived input checksum. The full view keeps up to 8,192 Kev text tokens before adding the state marker. The replacement control adds the answer after that cap.
+
+For CPU preparation or evaluation without vLLM, use the CPU command under Evaluating with the extra tokenizer packages listed there.
+
+```
+.venv/bin/python kev_parts.py prepare configs/kev-parts.toml
+.venv/bin/python commit.py
+```
+
+For a fresh run, point `KEV_DIR` at a clean checkout of the pinned Kev revision and run `uv sync --frozen --no-dev` there. From this project root on Linux, run the small reader on an L4 in the plain environment. The original jobs divided the views across workers. Here each reader runs them in sequence.
+
+```
+export KEV_DEVICE_PROBE_TIMEOUT=3600
+export PYTHONPATH="$KEV_DIR"
+PY="$KEV_DIR/.venv/bin/python"
+"$PY" kev_parts.py kev-0.8b configs/kev-parts.toml
+```
+
+For the 4B reader on an A100, use the same clean setup and variables. Recreate the Colab kernel overlay separately from the training environment. The two check runs compare 24 outputs on four questions. The fast run checks that Transformers selected both optimized kernels and stops if the maximum absolute difference exceeds 0.1.
+
+```
+uv pip install --python "$PY" --target outputs/kev-parts/kernels --no-deps --only-binary :all: --require-hashes -r configs/kev-parts-kernels.txt
+"$PY" kev_parts.py kev-4b configs/kev-parts.toml --check plain
+export PYTHONPATH="$PWD/outputs/kev-parts/kernels:$KEV_DIR"
+"$PY" kev_parts.py kev-4b configs/kev-parts.toml --check fast
+"$PY" kev_parts.py kev-4b configs/kev-parts.toml
+unset PYTHONPATH
+```
+
+Collect `kev-0.8b/` and `kev-4b/` under `outputs/kev-parts/`. To replay saved scores instead, copy these two directories from the Minerva and Colab results after preparation. Keep the per-view run metadata. Replay checks the original scores and metadata for the retained views by checksum in filename order. Run `.venv/bin/python evaluate_kev_parts.py configs/kev-parts.toml` to write `report/results.json`. Use a fresh output directory for each run.
+
+Within-question AUROC and paired differences use 10,000 question resamples on eligible comparisons. The length reference uses total Qwen output tokens, including future tokens. The middle cut removes roughly as much text as the ending cut, using sentence boundaries. We count unchanged traces. Only the 4B reader also answers the question independently. The wrong-choice analysis compares traces with different readable wrong answers and a strict Kev-4B preference from the question and options alone. It compares full-trace scores against the shorter-trace rule, averaging within each question with half credit for ties. This measures association. It cannot identify the reader’s reasoning process or isolate model size from numerical precision and kernels.
+
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 
 Coding assistants are used in this project; every change is reviewed and committed by one of us.
