@@ -60,6 +60,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Status: decided
       - Basis: keeping the prompt and sampling fixed lets us compare accuracy across thinking modes.
       - Not chosen: the Qwen3 model card's recommended sampling without thinking (temperature 0.7, top-p 0.8).
+   8. On MedQA validation, force Qwen to pick an option at fixed thinking budgets and after the full trace. Measure accuracy at each budget and how well confidence ranks eventual correctness among traces still running.
+      - Status: decided
+      - Basis: fixed budgets are available during generation. Forcing a choice probes the saved prefix and differs from sampling with thinking disabled.
 
 4. Labels
    1. A trace is correct when its final answer is the gold option.
