@@ -109,6 +109,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Status: decided
       - Basis: one run per setting cannot tell a difference between the settings from variation between runs.
       - Not chosen: one run per setting; a new random sample for each run.
+   10. As an exploratory check on mixed MedQA validation questions, compare the released Kev readers (0.8B and 4B) on different parts of the trace and with access to the question or chosen answer. For traces with different wrong answers, compare how often Kev-4B’s scores and a shorter-trace rule agree with its independent option preference.
+      - Status: decided
+      - Basis: the trace can reveal both the case and the answer. Agreement is descriptive and cannot establish how the reader judged the trace.
 
 6. Baselines
    1. Agreement among Qwen's five answers; Qwen's token probabilities; a rule based on reasoning length and hedging words; a TF-IDF model of the words in the thinking text.
