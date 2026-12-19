@@ -197,6 +197,30 @@ class SettingTests(unittest.TestCase):
                 np.testing.assert_allclose(difference["interval"], np.quantile(paired[1:], [0.025, 0.975]))
 
 
+class KevAnswerFileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "answers.jsonl"
+        self.records = [
+            {"question_index": 3, "output": "x</think>\nAnswer: B", "finish_reason": "stop"},
+            {"question_index": 3, "output": "x</think>\nAnswer: A", "finish_reason": "stop"},
+            {"question_index": 3, "output": "x", "finish_reason": "length"},
+        ]
+
+    def read(self, rows: list[dict]) -> list[float]:
+        self.path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        return evaluate.read_kev_answers(self.path, self.records, ["A", "B"])
+
+    def test_score_is_the_probability_of_the_chosen_option(self) -> None:
+        row = {"question_index": 3, "probabilities": {"A": 0.25, "B": 0.75}}
+        self.assertEqual(self.read([row]), [0.75, 0.25, 0.0])
+
+    def test_missing_duplicate_or_incomplete_answers_fail(self) -> None:
+        row = {"question_index": 3, "probabilities": {"A": 0.25, "B": 0.75}}
+        for rows in [[], [row, row], [row | {"probabilities": {"A": 1.0}}], [{"question_index": 3}]]:
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                self.read(rows)
+
+
 class KevFileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kev.jsonl"
@@ -274,7 +298,7 @@ class PairedRunTests(unittest.TestCase):
             return settings, [chunk[::-1]]
 
         self.config = CONFIG | {
-            "bootstrap_draws": 2, "kev_scores": {}, "sample_seed": 0, "tfidf": {"min_df": 2},
+            "bootstrap_draws": 2, "kev_scores": {}, "kev_answers": {}, "sample_seed": 0, "tfidf": {"min_df": 2},
             "trace_dataset": "synthetic", "trace_revision": "abc", "thinking_run": "medqa-train",
             "no_thinking_run": "medqa-train-no-thinking", "evaluated_questions": "validation",
         }
@@ -379,7 +403,7 @@ class TestQuestionTests(unittest.TestCase):
                 rows.append({"question_index": question, "sample_index": sample, "score": sample})
         kev_path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
         self.config = CONFIG | {
-            "bootstrap_draws": 2, "kev_scores": {"untrained": str(kev_path)}, "sample_seed": 0, "tfidf": {"min_df": 2},
+            "bootstrap_draws": 2, "kev_scores": {"untrained": str(kev_path)}, "kev_answers": {}, "sample_seed": 0, "tfidf": {"min_df": 2},
             "trace_dataset": "synthetic", "trace_revision": "abc", "thinking_run": "medqa-train",
             "no_thinking_run": "medqa-train-no-thinking", "evaluated_questions": "test",
             "test_run": "metamedqa", "test_no_thinking_run": "metamedqa-no-thinking",

@@ -150,6 +150,17 @@ class ConfigTests(unittest.TestCase):
                 )
                 self.assertEqual(read_config(f"kev-score-{name}-{split}"), expected)
 
+    def test_the_released_model_answers_with_the_scoring_settings(self) -> None:
+        for split in ("validation", "test"):
+            scoring = read_config(f"kev-score-untrained-{split}")
+            del scoring["max_state"]
+            expected = dict(
+                scoring,
+                inputs=f"outputs/kev-inputs/answers-{split}.jsonl",
+                output_dir=f"outputs/kev-answer-{split}",
+            )
+            self.assertEqual(read_config(f"kev-answer-{split}"), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
