@@ -28,6 +28,23 @@ The two-hour job stops starting chunks after 100 minutes. The remaining 20 minut
 
 `output_token_ids` and `output_logprobs` cover every sampled token, including any stop token. Each row of `option_logprobs` holds the raw log probabilities of the space-prefixed letters in config order for one output token. With thinking on, the rows start after `</think>` and are empty if that delimiter is missing. With thinking off, they start at the first output token. Truncated outputs have an empty table in both modes.
 
+## Forced choices during thinking on MedQA validation
+
+On Linux, run from the project root after `uv sync --frozen`. Preparation uses saved Qwen token IDs, reconstructs the original prompt and checks the validation input against the archived checksum. If scoring on another machine, copy the checkout with the prepared inputs and saved commit.
+
+```
+.venv/bin/python qwen_stops.py prepare configs/qwen-stops.toml
+.venv/bin/python commit.py
+.venv/bin/python qwen_stops.py score configs/qwen-stops.toml
+.venv/bin/python qwen_stops.py evaluate configs/qwen-stops.toml
+```
+
+For CPU preparation or evaluation without vLLM, use the CPU command under Evaluating with the extra tokenizer packages listed there.
+
+Only scoring requires a GPU. To replay the archived predictions instead, put the Minerva `qwen-stops/results/` directory under `outputs/qwen-stops/` and skip scoring. The original job recorded GPU and library versions only. Replay checks a checksum over the original score and run files in filename order. New runs save both configs, the input checksum and the commit. Use a fresh directory for each run. The report goes to `outputs/qwen-stops/report/results.json`.
+
+Each probe appends the answer cue and reads one token, choosing the highest probability among A–D. Ties go to the first option in config order. Zero tokens uses a shared empty thinking block, so this differs from sampled thinking-off accuracy. For a trace that has already ended, budget accuracy uses its full forced choice. At the same token budget, short traces may be complete while long ones have barely started, so accuracy also reflects the distribution of trace lengths. Confidence uses the maximum probability normalized over A–D, only on traces still thinking at that budget. Its within-question AUROC uses eventual sampled correctness and 10,000 resamples of eligible questions. The full probe includes all traces, even those cut off. The agreement check excludes unreadable sampled answers, which still count as wrong for correctness.
+
 ## Evaluating
 
 Run `python evaluate.py configs/evaluate-validation.toml` in the project environment, or use this CPU-only command without installing vLLM.
@@ -39,6 +56,12 @@ uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-le
 With `evaluated_questions = "validation"`, the thinking comparison uses all MedQA training questions and reader scores use the validation questions after overlap removal. `configs/evaluate-test.toml` sets `evaluated_questions = "test"`: both then use the 1,096 MetaMedQA questions with a correct option among A–D, and the baselines are fitted on the training questions as for validation. Run it only after every setting is fixed on validation (2.2). The script saves `results.json`, both config files and the commit of this repository (`commit.txt`) in `output_dir`.
 
 Under `[kev_scores]`, give the released model one JSONL path, `untrained = "outputs/kev-score-untrained-validation/scores.jsonl"`, and each fine-tuning setting the list of its runs' paths, `mixed = ["outputs/kev-score-mixed-seed0-validation/scores.jsonl", ...]`. Each evaluated trace needs one row per file with `question_index`, `sample_index` and a finite `score` (higher predicts correct). A setting is reported as the mean of its runs' results within each bootstrap draw, with each run's estimate next to it, and its differences from the baselines, from `untrained` and from the settings listed before it use the same means.
+
+For exploratory validation scripts that reconstruct Qwen tokens, use this CPU prefix for preparation and evaluation.
+
+```
+uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-learn==1.10.0 --with numpy==2.3.5 --with datasets==5.2.0 --with tokenizers==0.23.3 --with pyarrow==26.0.1 --with transformers==5.22.2 --with jinja2==3.1.6 python
+```
 
 ## Reading traces with Kev
 

@@ -1,0 +1,38 @@
+split_config = "configs/medqa-split.toml"
+output_dir = "outputs/qwen-stops"
+opening = "<think>\n"
+closing = "</think>"
+answer = "\n\nAnswer:"
+before_close = "\n"
+budgets = [0, 100, 200, 400, 800, 1600]
+vllm_use_flashinfer_sampler = "0"
+questions_per_part = 100
+questions = 2031
+samples = 5
+option_letters = ["A", "B", "C", "D"]
+probability_tolerance = 0.000001
+archive_sha256 = "1f7d331ef713d713e3d74f5e08d8c8cd441ecfbd35884fd863cf9484c74b92b5"
+inputs_sha256 = "eb6a223c2394893eb3d0b6b88f8971c770dda7923f625bb6ccf8f537095fb7c4"
+
+bootstrap_seed = 0
+bootstrap_draws = 10000
+confidence = 0.95
+
+[model]
+model = "Qwen/Qwen3-1.7B"
+revision = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+dtype = "float16"
+max_model_len = 10240
+gpu_memory_utilization = 0.9
+max_num_seqs = 256
+enable_prefix_caching = true
+logprobs_mode = "raw_logprobs"
+seed = 0
+
+[sampling]
+temperature = 0.0
+max_tokens = 1
+n = 1
+top_p = 1.0
+top_k = 0
+min_p = 0.0
