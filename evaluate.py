@@ -15,11 +15,15 @@ import split
 import traces
 
 
-def question_draws(count: int, config: dict) -> np.ndarray:
+def bootstrap_indices(count: int, config: dict, rows: int) -> np.ndarray:
     if config["bootstrap_draws"] < 1 or not 0 < config["confidence"] < 1:
         raise ValueError("Expected positive bootstrap draws and confidence in (0, 1)")
     rng = np.random.default_rng(config["bootstrap_seed"])
-    draws = rng.integers(count, size=(config["bootstrap_draws"] + 1, count), dtype=np.int32)
+    return rng.integers(count, size=(rows, count), dtype=np.int32)
+
+
+def question_draws(count: int, config: dict) -> np.ndarray:
+    draws = bootstrap_indices(count, config, config["bootstrap_draws"] + 1)
     # Row zero gives the observed estimate in the same calculation as the resamples.
     draws[0] = np.arange(count)
     return draws
@@ -95,14 +99,24 @@ def thinking_comparison(on: list[dict], off: list[dict], run: dict, config: dict
     return result
 
 
+def within_question(correct: np.ndarray, scores: np.ndarray) -> np.ndarray:
+    values = np.full(len(correct), np.nan)
+    for index, row in enumerate(scores):
+        usable = np.isfinite(row)
+        truth = correct[index, usable]
+        if truth.any() and not truth.all():
+            values[index] = roc_auc_score(truth, row[usable])
+    return values
+
+
 def reader_scores(correct: np.ndarray, scores: np.ndarray, draws: np.ndarray) -> dict:
+    if not np.isfinite(scores).all():
+        raise ValueError("Expected finite scores for all traces in the main evaluation")
     best = scores == scores.max(axis=1, keepdims=True)
     credit = (best & correct).sum(axis=1) / best.sum(axis=1)
 
     mixed = correct.any(axis=1) & ~correct.all(axis=1)
-    within = np.zeros(len(correct))
-    for question in np.flatnonzero(mixed):
-        within[question] = roc_auc_score(correct[question], scores[question])
+    within = np.nan_to_num(within_question(correct, scores))
     within_draws = ratio(within[draws].sum(axis=1), mixed[draws].sum(axis=1))
 
     overall = np.full(len(draws), np.nan)
