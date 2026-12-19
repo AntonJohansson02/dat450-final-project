@@ -18,3 +18,6 @@ max_iter = 2000
 
 # Map "untrained" to the released checkpoint's JSONL path and each fine-tuning setting to a list of its runs' paths.
 [kev_scores]
+
+[kev_answers]
+kev_without_trace = "outputs/kev-answer-validation/answers.jsonl"

@@ -193,6 +193,27 @@ def read_kev_scores(path: Path, records: list[dict]) -> list[float]:
     return [scores[trace_key(row)] for row in records]
 
 
+def read_kev_answers(path: Path, records: list[dict], letters: list[str]) -> list[float]:
+    probabilities = {}
+    with path.open(encoding="utf-8") as file:
+        for line_number, line in enumerate(file, start=1):
+            row = json.loads(line)
+            if not isinstance(row, dict) or not {"question_index", "probabilities"} <= row.keys():
+                raise ValueError(f"{path}:{line_number} missing Kev answer fields")
+            if row["question_index"] in probabilities:
+                raise ValueError(f"{path} duplicate Kev answer for question {row['question_index']}")
+            if sorted(row["probabilities"]) != sorted(letters):
+                raise ValueError(f"{path}:{line_number} expected probabilities for {letters}")
+            probabilities[row["question_index"]] = row["probabilities"]
+    if not {row["question_index"] for row in records} <= probabilities.keys():
+        raise ValueError(f"{path} missing Kev answers")
+    scores = []
+    for row in records:
+        answer = labels.parse_answer(row, letters, True)
+        scores.append(0.0 if answer is None else float(probabilities[row["question_index"]][answer]))
+    return scores
+
+
 def validation_split(questions: list[str], config: dict) -> tuple[set[int], set[int], dict]:
     metamedqa = load_dataset(
         config["metamedqa_dataset"], revision=config["metamedqa_revision"], split=config["metamedqa_split"]
@@ -303,6 +324,10 @@ def evaluate(config: dict) -> dict:
         rows = [row for row in train if row["question_index"] in questions]
         row_labels = [labels.is_correct(row, letters, True) for row in rows]
         references[name] = baselines.tfidf_scores(rows, row_labels, evaluated, config["tfidf"])
+    for name, path in config["kev_answers"].items():
+        if name in references:
+            raise ValueError(f"Kev answer name {name} is already a baseline")
+        references[name] = read_kev_answers(Path(path), evaluated, letters)
     if kev.keys() & references.keys():
         raise ValueError("Kev names must differ from baseline names")
     return {

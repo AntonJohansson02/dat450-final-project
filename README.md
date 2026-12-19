@@ -73,6 +73,15 @@ The test traces are scored now but evaluated only after every setting is fixed o
 
 Kev's limit of 8,192 tokens holds the trace alone; the question comes on top. A longer trace is shortened to its last tokens that fit before training and scoring. A job stops if its output folder already holds a model or scores, so a finished run is never overwritten. Each step saves its config and the commit of this repository next to its output; training and scoring also save the SHA-256 of their input file and their counts in `run.json`. To evaluate, copy the `outputs/kev-score-*/` folders back and list each validation `scores.jsonl` under `[kev_scores]`; `configs/evaluate-test.toml` already lists the test ones.
 
+For Kev's own knowledge (6.2), the released Kev answers every validation and test question without a trace. On Minerva, in the same folder as the scoring jobs:
+
+```
+sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_answer.py configs/kev-answer-validation.toml
+sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_answer.py configs/kev-answer-test.toml
+```
+
+Copy the `outputs/kev-answer-*/` folders back. The evaluation configs list them under `[kev_answers]`, and each trace's score is Kev's probability for the option Qwen chose.
+
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 
 Coding assistants are used in this project; every change is reviewed and committed by one of us.

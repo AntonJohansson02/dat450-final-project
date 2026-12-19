@@ -30,3 +30,6 @@ mixed = [
     "outputs/kev-score-mixed-seed1-test/scores.jsonl",
     "outputs/kev-score-mixed-seed2-test/scores.jsonl",
 ]
+
+[kev_answers]
+kev_without_trace = "outputs/kev-answer-test/answers.jsonl"

@@ -115,8 +115,8 @@ One or two sentences per decision; how it is implemented belongs in the code.
       - Note: the TF-IDF model is a logistic regression on words and word pairs of the thinking text, fitted once on each of Kev's two training sets (5.6), so each fit differs from a Kev run only in the reader.
       - Note: the length and hedging rule shows whether Kev reads more than length and hedging (Mann and Madhyastha, 2026). Agreement and token probabilities use what Kev does not get, Qwen's other answers and Qwen's own probabilities, and are reference points.
    2. Kev's own knowledge: the released Kev answers each question from the question and options alone, asked "Which option is the correct answer to this medical question?", and a trace's score is Kev's probability for the option Qwen chose, 0 when the answer cannot be read.
-      - Status: proposed
-      - Basis: Kev-0.8B answers 38% of the MedQA training questions by itself (Kev answering run), and a trace restates the case and often names the chosen option (5.1), so Kev reading a trace may judge the answer instead of reading the reasoning. This score uses only Kev's knowledge, so the difference from it separates the two.
+      - Status: decided
+      - Basis: Kev-0.8B answers 38% of the MedQA training questions by itself (Kev answering run), and a trace restates the case and often names the chosen option (5.1), so Kev reading a trace may judge the answer instead of reading the reasoning. This score uses only Kev's knowledge and serves as a reference point; Kev gets a different input and question here, so the gap from it does not cleanly separate the two.
       - Not chosen: Kev's score on the traces split by whether Kev answers the question correctly, which leaves fewer mixed questions in each part; the fine-tuned Kevs answering, which are trained only to judge traces.
 
 7. Evaluation
