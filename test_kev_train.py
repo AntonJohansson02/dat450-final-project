@@ -79,7 +79,7 @@ class TrainCommandTests(unittest.TestCase):
         command = kev_train.train_command(CONFIG, flags, Path("/data/train.jsonl"), Path("/data/model"))
         self.assertEqual(command[1:3], ["-m", "kev.train"])
         pairs = dict(zip(command[3::2], command[4::2]))
-        self.assertEqual(pairs["--data"], "/data/train.jsonl")
+        self.assertEqual(pairs["--data"], str(Path("/data/train.jsonl")))
         self.assertEqual(pairs["--init_from"], "org/kev")
         self.assertEqual(pairs["--base"], "org/base")
         self.assertEqual(pairs["--head_dim"], "128")
@@ -92,7 +92,7 @@ class TrainCommandTests(unittest.TestCase):
         self.assertEqual(pairs["--label_smoothing"], "0.0")
         self.assertEqual(pairs["--lora"], "16")
         self.assertEqual(pairs["--max_state"], "8192")
-        self.assertEqual(pairs["--out"], "/data/model")
+        self.assertEqual(pairs["--out"], str(Path("/data/model")))
 
 
 def read_config(name: str) -> dict:
