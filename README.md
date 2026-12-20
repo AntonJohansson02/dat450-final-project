@@ -138,7 +138,11 @@ unset PYTHONPATH
 
 Collect `kev-0.8b/` and `kev-4b/` under `outputs/kev-parts/`. To replay saved scores instead, copy these two directories from the Minerva and Colab results after preparation. Keep the per-view run metadata. Replay checks the original scores and metadata for the retained views by checksum in filename order. Run `.venv/bin/python evaluate_kev_parts.py configs/kev-parts.toml` to write `report/results.json`. Use a fresh output directory for each run.
 
-Within-question AUROC and paired differences use 10,000 question resamples on eligible comparisons. The length reference uses total Qwen output tokens, including future tokens. The middle cut removes roughly as much text as the ending cut, using sentence boundaries. We count unchanged traces. Only the 4B reader also answers the question independently. The wrong-choice analysis compares traces with different readable wrong answers and a strict Kev-4B preference from the question and options alone. It compares full-trace scores against the shorter-trace rule, averaging within each question with half credit for ties. This measures association. It cannot identify the reader’s reasoning process or isolate model size from numerical precision and kernels.
+Within-question AUROC and paired differences use 10,000 question resamples on eligible comparisons. The length reference uses total Qwen output tokens, including future tokens. The middle cut removes roughly as much text as the ending cut, using sentence boundaries. We count unchanged traces.
+
+Both readers see the question and options with either Qwen's answer (`question_answer`) or its reasoning (`question_trace`). We report the paired difference in within-question AUROC. Each reader also answers each question independently once. Its accuracy (`own_accuracy`) uses the most probable option, with ties going to the first option in config order.
+
+The wrong-choice analysis compares traces with different readable wrong answers and a strict Kev-4B preference from the question and options alone. It compares full-trace scores against the shorter-trace rule, averaging within each question with half credit for ties. This measures association. It cannot identify the reader’s reasoning process or isolate model size from numerical precision and kernels.
 
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 

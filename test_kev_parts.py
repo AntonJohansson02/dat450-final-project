@@ -28,6 +28,29 @@ class TraceViews(unittest.TestCase):
         self.assertEqual(kev_parts.build_state("answer", self.row, self.config), "The answer is B. Two.")
         self.assertEqual(kev_parts.answer_text(self.row | {"answer": None}), "No answer is given.")
 
+    def test_question_and_trace_excludes_the_separate_answer(self) -> None:
+        request = kev_parts.build_request("question_trace", self.row, self.config)
+        self.assertEqual(
+            request["state"],
+            "Question:\nCase\n\nOptions:\nA. One\nB. Two.\n\nReasoning:\nCase facts. Answer B. Last.",
+        )
+        self.assertEqual(request["questions"]["q"], {"type": "noul", "instructions": "Right?"})
+
+    def test_own_accuracy_counts_each_question_once_and_breaks_ties_in_option_order(self) -> None:
+        config = {
+            "option_letters": ["A", "B"], "conditions": ["question_answer", "question_trace"],
+            "bootstrap_draws": 100, "bootstrap_seed": 0, "confidence": 0.95,
+        }
+        self.assertEqual(kev_parts.views(config), ["knowledge", "question_answer", "question_trace"])
+        rows = [
+            {"question_index": question, "sample_index": sample, "gold": "A"}
+            for question in (3, 7) for sample in (0, 1)
+        ]
+        options = {(3, 0): {"B": 0.5, "A": 0.5}, (7, 0): {"A": 0.2, "B": 0.8}}
+        result = evaluate_kev_parts.own_accuracy(rows, options, config)
+        self.assertEqual(result["questions"], 2)
+        self.assertEqual(result["estimate"], 0.5)
+
     def test_sentence_boundary_and_replacement(self) -> None:
         self.assertEqual(kev_parts.build_state("ending", self.row, self.config), "Last.")
         self.assertEqual(kev_parts.build_state("no_ending", self.row, self.config), "Case facts. Answer B.")

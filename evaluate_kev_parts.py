@@ -39,6 +39,15 @@ def read_view(folder: Path, name: str, rows: list[dict], config: dict, archived:
     return values
 
 
+def own_accuracy(rows: list[dict], options: dict, config: dict) -> dict:
+    hits = []
+    for row in kev_parts.view_rows("knowledge", rows):
+        probabilities = options[evaluate.trace_key(row)]
+        choice = max(config["option_letters"], key=probabilities.__getitem__)
+        hits.append(choice == row["gold"])
+    return validation.estimate(np.array(hits), config)
+
+
 def pair_agreement(scores: np.ndarray, pairs: np.ndarray) -> np.ndarray:
     # Each selected pair is oriented with the preferred option first.
     left = scores[:, :, None]
@@ -81,9 +90,10 @@ def main() -> None:
     }
     for reader, model in config["models"].items():
         folder = root / reader
-        paths = [folder / f"{name}{suffix}" for name in kev_parts.views(reader, config)
+        paths = [folder / f"{name}{suffix}" for name in kev_parts.views(config)
                  for suffix in (".jsonl", ".run.json")]
         archived = validation.is_archived_run(folder, files, paths, model["archive_sha256"])
+        options = read_view(folder, "knowledge", rows, config, archived)
         scores = {"shorter": shorter}
         for name in config["conditions"]:
             values = read_view(folder, name, rows, config, archived)
@@ -91,6 +101,7 @@ def main() -> None:
         within = {name: evaluate.within_question(correct, values) for name, values in scores.items()}
         results[reader] = {
             "archived": archived,
+            "own_accuracy": own_accuracy(rows, options, config),
             "within": {name: validation.estimate(values, config) for name, values in within.items()},
             "differences": {
                 f"{first} - {second}": validation.estimate(within[first] - within[second], config)
@@ -98,7 +109,6 @@ def main() -> None:
             },
         }
         if reader == "kev-4b":
-            options = read_view(folder, "knowledge", rows, config, archived)
             preference = [options[row["question_index"], 0].get(row["answer"], np.nan) for row in rows]
             results["wrong_choices"] = wrong_choices(
                 correct, answers, np.array(preference).reshape(shape), scores["full"], shorter, config,

@@ -12,7 +12,8 @@ archive_prefixes = [200, 400, 800]
 trace_question = "Does this reasoning arrive at the right answer?"
 knowledge_question = "Which option is the correct answer?"
 conditions = [
-    "answer", "question_answer", "ending", "full", "no_ending", "no_ending_answer", "no_middle", "first_200",
+    "answer", "question_answer", "question_trace", "ending", "full",
+    "no_ending", "no_ending_answer", "no_middle", "first_200",
 ]
 trace_sha256 = "3332554ee4f2912b194d50a84b72811d90a1017366610b12adb4d258b47979a8"
 tokenizer_sha256 = "fe000e3ed39ed12b8d2481d527d44f93c65d37e87645d2dcc80d1bf9d50d2927"
@@ -25,7 +26,7 @@ probability_tolerance = 0.000001
 comparisons = [
     ["full", "shorter"], ["full", "first_200"], ["full", "answer"], ["full", "ending"],
     ["full", "no_ending"], ["full", "no_middle"], ["no_middle", "no_ending"],
-    ["no_ending_answer", "no_ending"], ["question_answer", "answer"],
+    ["no_ending_answer", "no_ending"], ["question_answer", "answer"], ["question_trace", "question_answer"],
 ]
 
 [check]
@@ -43,7 +44,7 @@ cuda_graphs = false
 fused = false
 
 [models."kev-0.8b"]
-archive_sha256 = "114aa9254891fb8e12539d5300802afc2cafdaa3d57688025685a9533cd17c93"
+archive_sha256 = "bb7bd57ea5ef0059624762a098fe107acb97ec59f8a484bd18c47396412d30cf"
 kev_code_commit = "799b730ac52de0933323fadb5174f7e639e52242"
 kev_snapshot = "bf75a6a8848ea6960ff2ed108d9ed44c2941174f"
 model = "jaredpalmer/kev-0.8b"
@@ -53,7 +54,7 @@ dtype = "fp32"
 kernels = {triton = "3.4.0"}
 
 [models.kev-4b]
-archive_sha256 = "4fdb7069d5adb76aefb08dd2684b3f23c4cd134e34be5fc6a59ce8ed6738f3d1"
+archive_sha256 = "bb9a483594ec9424fc82c3187da045c35d3af137f73f606a7ae8a5a9165a9324"
 kev_code_commit = "799b730ac52de0933323fadb5174f7e639e52242"
 kev_snapshot = "6cfce5c2fa4b4bd64026336ab649c5ca78857d52"
 model = "jaredpalmer/kev-4b"
