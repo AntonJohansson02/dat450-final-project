@@ -15,12 +15,43 @@ CONFIG = {"bootstrap_draws": 1000, "bootstrap_seed": 0, "confidence": 0.95}
 def answers(letters: str, thinking: bool) -> list[dict]:
     prefix = "reasoning</think>\n" if thinking else ""
     return [
-        {"gold": "A", "output": prefix + "Answer: " + letter, "finish_reason": "stop", "output_tokens": 1}
-        for letter in letters
+        {
+            "gold": "A", "output": prefix + "Answer: " + letter, "finish_reason": "stop", "output_tokens": 1,
+            "question_index": index // 5, "answer_logprobs": [-0.1, -2.4],
+        }
+        for index, letter in enumerate(letters)
     ]
 
 
 class ThinkingTests(unittest.TestCase):
+    def test_gains_losses_consistency_and_rank_of_the_correct_option(self) -> None:
+        on = answers("AAAAB" "BBBBB" "AABB?" "AAABB", True)
+        off = answers("ABBBB" "AAAAA" "AABBB" "ABBBB", False)
+        for row in off[10:15]:
+            row["answer_logprobs"] = [-2.4, -0.1]
+        run = {"question_count": 4, "samples_per_question": 5, "option_letters": ["A", "B"]}
+        result = evaluate.thinking_comparison(on, off, run, CONFIG)
+        self.assertEqual((result["gained"]["estimate"], result["lost"]["estimate"]), (0.25, 0.25))
+        self.assertEqual(result["same_answer_difference"]["estimate"], 0.0)
+        self.assertEqual(result["thinking"]["same_answer_share"]["estimate"], 0.25)
+        self.assertEqual(result["no_thinking"]["mixed_share"]["estimate"], 0.75)
+        first, second = result["by_rank_without_thinking"]
+        self.assertEqual((first["questions"], second["questions"]), (3, 1))
+        self.assertAlmostEqual(first["no_thinking"]["estimate"], 7 / 15)
+        self.assertAlmostEqual(first["thinking"]["estimate"], 7 / 15)
+        self.assertEqual((second["no_thinking"]["estimate"], second["thinking"]["estimate"]), (0.4, 0.4))
+
+    def test_rank_uses_the_answer_token_and_needs_option_probabilities(self) -> None:
+        row = {"option_logprobs": [[-5.0, -6.0], [-0.2, -1.9], [-9.0, -9.0]]}
+        self.assertEqual(evaluate.answer_logprobs(row), [-0.2, -1.9])
+        self.assertIsNone(evaluate.answer_logprobs({"option_logprobs": []}))
+        off = answers("AAAAA", False)
+        for row in off:
+            row["answer_logprobs"] = None
+        run = {"samples_per_question": 5, "option_letters": ["A", "B"]}
+        with self.assertRaisesRegex(ValueError, "No option probabilities"):
+            evaluate.gold_ranks(off, run)
+
     def test_paired_accuracy_and_question_counts(self) -> None:
         on = answers("AAAAB" "BBBBB" "AABB?" "AAABB", True)
         off = answers("ABBBB" "AAAAA" "AABBB" "ABBBB", False)
@@ -293,7 +324,7 @@ class PairedRunTests(unittest.TestCase):
                 row.update(
                     question_index=index // 5, sample_index=index % 5,
                     question=str(index // 5), options={},
-                    output_token_ids=[1], output_logprobs=[-1.0], option_logprobs=[],
+                    output_token_ids=[1], output_logprobs=[-1.0], option_logprobs=[[-0.1, -2.4]],
                 )
             return settings, [chunk[::-1]]
 
@@ -388,7 +419,7 @@ def trace_run(outputs: str, golds: str, thinking: bool) -> tuple[dict, list[list
         row.update(
             question_index=index // 5, sample_index=index % 5,
             question=str(index // 5), options={}, gold=golds[index // 5],
-            output_token_ids=[1], output_logprobs=[-1.0 - index], option_logprobs=[],
+            output_token_ids=[1], output_logprobs=[-1.0 - index], option_logprobs=[[-0.1, -2.4]],
         )
     return settings, [chunk[::-1]]
 
