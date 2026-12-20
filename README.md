@@ -1,10 +1,8 @@
 # Predicting correctness from reasoning traces
 
-DAT450 final project, Chalmers, December 2026 to January 2027. A small reasoning model (Qwen3-1.7B) answers multiple-choice medical questions. A second model reads the reasoning and predicts whether the answer is correct.
+DAT450 final project, Chalmers, December 2026 to January 2027. Qwen3-1.7B answers multiple-choice medical questions. Does enabling thinking improve its accuracy? Can Kev predict whether an answer is correct from Qwen's reasoning alone?
 
-Two questions. Does enabling thinking improve Qwen's accuracy? Can a reader tell from the reasoning alone whether the answer is correct?
-
-Deadlines, 23:59: presentation 12 January 2027; report and code 17 January; peer review of presentations 21 January.
+All deadlines are at 23:59 in January 2027. The presentation is due on 12 January, the report and code on 17 January, and presentation peer reviews on 21 January.
 
 [Project decisions](DECISIONS.md) · [Working guidelines](CLAUDE.md)
 
@@ -18,81 +16,77 @@ On Linux with an NVIDIA GPU, run `uv sync --frozen` once before starting workers
 
 Each finished chunk goes to `outputs/<run_name>/` and, if configured, Hugging Face. A rerun checks the config, uploads any pending local chunks for this worker and skips finished chunks. Keep the same `--workers` and assign distinct `--worker` numbers across users and machines.
 
-On Minerva, give each worker a unique job name and reuse it with `--dependency=singleton` to queue that user's jobs for the worker one at a time.
+On Minerva, give each worker a unique job name. Reuse it with `--dependency=singleton` to run one job at a time per user and worker. The two-hour job starts no new chunks after 100 minutes, leaving 20 minutes for the last chunk to finish.
 
 ```
 sbatch --job-name=gen-w0 --dependency=singleton minerva.sh configs/benchmark.toml --worker 0 --workers 1
 ```
 
-The two-hour job stops starting chunks after 100 minutes. The remaining 20 minutes let the last chunk finish.
-
-`output_token_ids` and `output_logprobs` cover every sampled token, including any stop token. Each row of `option_logprobs` holds the raw log probabilities of the space-prefixed letters in config order for one output token. With thinking on, the rows start after `</think>` and are empty if that delimiter is missing. With thinking off, they start at the first output token. Truncated outputs have an empty table in both modes.
+`output_token_ids` and `output_logprobs` cover every sampled token, including any stop token. Each `option_logprobs` row gives raw log probabilities for space-prefixed letters in config order. Rows start after `</think>` with thinking on, or at the first output token with thinking off. The table is empty for truncated outputs or a missing `</think>` with thinking on.
 
 ## Training and scoring Kev
 
-Kev-0.8B runs from its own checkout of github.com/jaredpalmer/kev and that checkout's environment, at the commit named in the configs. Set `KEV_DIR` to the checkout before submitting a job.
-
-All training and scoring runs use the same optimized kernels. Kev's environment already has flash-linear-attention, fla-core, einops and triton at the versions in the `[kernels]` table of each config (triton 3.4.0 is the one torch 2.8 needs). Install causal-conv1d into it once from the prebuilt wheel, since Minerva cannot build it. The jobs stop if a kernel is missing or has another version, and save the versions in `run.json`.
+Set `KEV_DIR` to a separate [Kev checkout](https://github.com/jaredpalmer/kev) at the commit pinned in the configs. Its environment includes flash-linear-attention, fla-core, einops and Triton 3.4.0 for Torch 2.8. Install the causal-conv1d wheel once because Minerva cannot build it. Minerva jobs use that environment, check the versions in `[kernels]` and record them in `run.json`.
 
 ```
 uv pip install --python "$KEV_DIR/.venv/bin/python" --no-deps "causal-conv1d @ https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu12torch2.8cxx11abiTRUE-cp313-cp313-linux_x86_64.whl"
 ```
 
-Build the input files on any machine with the command prefix from [Evaluation](#evaluation). They hold the thinking text and label of the training traces Kev learns from and of every validation and test trace. `answers-validation.jsonl` and `answers-test.jsonl` hold the question and options of every validation and test question, for Kev answering without a trace (6.2).
+Build the inputs in the project environment or use the [CPU command](#evaluation) up to and including `python`. Each training, validation and test trace includes the thinking text and label. For the baseline without traces (6.2), `answers-validation.jsonl` and `answers-test.jsonl` contain the questions and options.
 
 ```
 python kev_inputs.py configs/kev-inputs.toml
 ```
 
-Before copying, save the commit of this repository to `outputs/code-commit.txt`; the Minerva jobs copy it into each output folder and stop if it is missing.
+Run `commit.py` before copying. The Minerva jobs copy `outputs/code-commit.txt` into each output folder and stop if it is missing.
 
 ```
 python commit.py
 ```
 
-Copy the repository, including `outputs/kev-inputs/` and `outputs/code-commit.txt`, to Minerva. Fine-tune with seeds 0, 1 and 2 on the mixed questions and on the random sample, and score the validation and test traces with the released model and with each fine-tuned one. Scoring jobs ask for one hour instead of the script's eight.
+Copy the repository to Minerva, including `outputs/kev-inputs/` and `outputs/code-commit.txt`. Fine-tune Kev-0.8B with seeds 0, 1 and 2 on mixed questions (those with both correct and incorrect traces) and on a fixed random sample. Score validation and test traces with the released model and each fine-tuned model. Training jobs request eight hours and scoring jobs one.
 
 ```
 sbatch --gres=gpu:L40s:1 minerva-kev.sh kev_train.py configs/kev-train-mixed-seed0.toml
 sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_score.py configs/kev-score-mixed-seed0-validation.toml
 ```
 
-The test traces are scored now but evaluated only after every setting is fixed on validation (2.2).
+Kev reads up to 8,192 tokens per trace, keeping the end of longer traces. The question is added separately. Jobs refuse to overwrite models or scores. Each step saves its config and commit. Training and scoring also record the input file's SHA-256 and counts in `run.json`.
 
-Kev's limit of 8,192 tokens holds the trace alone; the question comes on top. A longer trace is shortened to its last tokens that fit before training and scoring. A job stops if its output folder already holds a model or scores, so a finished run is never overwritten. Each step saves its config and the commit of this repository next to its output; training and scoring also save the SHA-256 of their input file and their counts in `run.json`. To evaluate, copy the `outputs/kev-score-*/` folders back and list each validation `scores.jsonl` under `[kev_scores]`; `configs/evaluate-test.toml` already lists the test ones.
-
-For Kev's own knowledge (6.2), the released Kev answers every validation and test question without a trace. On Minerva, in the same folder as the scoring jobs:
+For the knowledge baseline (6.2), run these jobs in the same Minerva folder. The released Kev answers each validation and test question without a trace. The score is Kev's probability for Qwen's chosen option, or zero for an unreadable answer.
 
 ```
 sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_answer.py configs/kev-answer-validation.toml
 sbatch --gres=gpu:L40s:1 --time=01:00:00 minerva-kev.sh kev_answer.py configs/kev-answer-test.toml
 ```
 
-Copy the `outputs/kev-answer-*/` folders back. The evaluation configs list them under `[kev_answers]`, and each trace's score is Kev's probability for the option Qwen chose.
-
 ## Evaluation
 
-Run `python evaluate.py configs/evaluate-validation.toml` in the project environment, or use this CPU-only command without installing vLLM.
+Copy `outputs/kev-score-*/` and `outputs/kev-answer-*/` back from Minerva. The [validation config](configs/evaluate-validation.toml) expects `outputs/kev-answer-validation/answers.jsonl` under `[kev_answers]`. To include Kev's trace scores, list the validation files under `[kev_scores]`. Run `python evaluate.py configs/evaluate-validation.toml` in the project environment or use this CPU-only command without vLLM.
 
 ```
 uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-learn==1.10.0 --with numpy==2.3.5 --with datasets==5.2.0 python evaluate.py configs/evaluate-validation.toml
 ```
 
-With `evaluated_questions = "validation"`, the thinking comparison uses all MedQA training questions and reader scores use the validation questions after overlap removal. `configs/evaluate-test.toml` sets `evaluated_questions = "test"`: both then use the 1,096 MetaMedQA questions with a correct option among A–D, and the baselines are fitted on the training questions as for validation. Run it only after every setting is fixed on validation (2.2). The thinking comparison also reports the answers gained and lost as shares of all answers, the change in the share of questions with five identical answers, and the accuracy by the rank of the correct option among Qwen's probabilities without thinking. These probabilities are read at the output token with the most probability on the options and averaged over the five answers; ties go to the earlier option. The script saves `results.json`, both config files and the commit of this repository (`commit.txt`) in `output_dir`.
+With `evaluated_questions = "validation"`, we compare thinking modes on all MedQA training questions and readers on validation questions after overlap removal. Once all settings are fixed on validation (2.2), use [`configs/evaluate-test.toml`](configs/evaluate-test.toml). It lists the test scores and sets `evaluated_questions = "test"` so both comparisons use the 1,096 MetaMedQA questions with a correct option among A–D. Both configs fit baselines on training questions. The thinking comparison also reports answers gained and lost, the change in questions with five identical answers, and accuracy by the rank of the correct option without thinking. The rank averages the five answers' option probabilities, each read at the output token most probable on A–D; ties go to the earlier option.
 
-Under `[kev_scores]`, give the released model one JSONL path, `untrained = "outputs/kev-score-untrained-validation/scores.jsonl"`, and each fine-tuning setting the list of its runs' paths, `mixed = ["outputs/kev-score-mixed-seed0-validation/scores.jsonl", ...]`. Each evaluated trace needs one row per file with `question_index`, `sample_index` and a finite `score` (higher predicts correct). A setting is reported as the mean of its runs' results within each bootstrap draw, with each run's estimate next to it, and its differences from the baselines, from `untrained` and from the settings listed before it use the same means.
+Under `[kev_scores]`, give the released model one path (`untrained = "outputs/kev-score-untrained-validation/scores.jsonl"`) and each fine-tuning setting a list (`mixed = ["outputs/kev-score-mixed-seed0-validation/scores.jsonl", ...]`). Each `scores.jsonl` needs one row per evaluated trace with `question_index`, `sample_index` and a finite `score` (higher predicts correct).
 
-For exploratory validation scripts that reconstruct Qwen tokens, use this CPU prefix for preparation and evaluation.
+Each bootstrap draw averages runs within a setting. Comparisons with baselines, `untrained` and earlier settings use those means. The report includes each run's estimate. The script saves `results.json`, both configs and `commit.txt` in `output_dir`.
+
+## Exploratory analyses
+
+These analyses use MedQA validation data. Run from the project root on Linux after `uv sync --frozen`. Only scoring needs a GPU. To prepare inputs or evaluate on a CPU without vLLM, replace `python` or `.venv/bin/python` in those commands with this prefix.
 
 ```
 uv run --no-project --python 3.12 --with huggingface-hub==2.6.0 --with scikit-learn==1.10.0 --with numpy==2.3.5 --with datasets==5.2.0 --with tokenizers==0.23.3 --with pyarrow==26.0.1 --with transformers==5.22.2 --with jinja2==3.1.6 python
 ```
 
-## Exploratory analyses
+Use a fresh output directory per run. Preparation checks the archived input checksum. New scoring runs save both configs, the input checksum and the commit. To replay archived predictions, prepare the inputs, copy the files described below and skip scoring. Intervals use 10,000 question resamples.
 
 ### Qwen at fixed token budgets
 
-On Linux, run from the project root after `uv sync --frozen`. Preparation uses saved Qwen token IDs, reconstructs the original prompt and checks the validation input against the archived checksum. If scoring on another machine, copy the checkout with the prepared inputs and saved commit.
+How much accuracy does stopping at a fixed token budget cost (3.8)? Preparation reconstructs the original prompt and uses saved Qwen token IDs. If scoring on another machine, copy the checkout with the prepared inputs and saved commit.
 
 ```
 .venv/bin/python qwen_stops.py prepare configs/qwen-stops.toml
@@ -101,15 +95,17 @@ On Linux, run from the project root after `uv sync --frozen`. Preparation uses s
 .venv/bin/python qwen_stops.py evaluate configs/qwen-stops.toml
 ```
 
-For CPU preparation or evaluation without vLLM, use the CPU command under [Evaluation](#evaluation) with the extra tokenizer packages listed there.
+To replay, copy Minerva's `qwen-stops/results/` into `outputs/qwen-stops/`. The original job recorded only GPU and library versions. Replay checks the combined checksum of score and run files in filename order. Results go to `outputs/qwen-stops/report/results.json`.
 
-Only scoring requires a GPU. To replay the archived predictions instead, put the Minerva `qwen-stops/results/` directory under `outputs/qwen-stops/` and skip scoring. The original job recorded GPU and library versions only. Replay checks a checksum over the original score and run files in filename order. New runs save both configs, the input checksum and the commit. Use a fresh directory for each run. The report goes to `outputs/qwen-stops/report/results.json`.
+Both Qwen analyses append `Answer:` and pick the most probable next token among A–D, breaking ties in config order. At zero tokens, the fixed-budget analysis shares one empty thinking block per question. This differs from sampled thinking-off accuracy. Finished traces keep their full forced choice, so budget accuracy also reflects trace length.
 
-Each probe appends the answer cue and reads one token, choosing the highest probability among A–D. Ties go to the first option in config order. Zero tokens uses a shared empty thinking block, so this differs from sampled thinking-off accuracy. For a trace that has already ended, budget accuracy uses its full forced choice. At the same token budget, short traces may be complete while long ones have barely started, so accuracy also reflects the distribution of trace lengths. Confidence uses the maximum probability normalized over A–D, only on traces still thinking at that budget. Its within-question AUROC uses eventual sampled correctness and 10,000 resamples of eligible questions. The full probe includes all traces, even those cut off. The agreement check excludes unreadable sampled answers, which still count as wrong for correctness.
+Confidence is the highest probability normalized over A–D. At each budget, within-question AUROC measures how well confidence predicts eventual sampled correctness among traces still thinking. Intervals resample eligible questions. The full probe includes truncated outputs. Unreadable sampled answers count as wrong but are excluded from agreement.
 
 ### Qwen at each tenth of reasoning
 
-An exploratory analysis on the 645 mixed MedQA validation questions (3.9). Each trace is cut after 0, 10, …, 100% of its thinking tokens, moved back to the last sentence end. The thinking is closed, `Answer:` is written, and Qwen's log probabilities for A–D at the next token are read, one forward pass per cut and nothing sampled. The option with the highest probability is the forced answer.
+When does Qwen settle on its final answer (3.9)? On 645 mixed questions, probe each trace from 0% to 100% in tenths, moving intermediate cuts back to sentence ends. Each distinct cut takes one forward pass with half-precision `transformers`, without sampling.
+
+The scoring job uses `KEV_DIR` as in [Training and scoring Kev](#training-and-scoring-kev). For the figure, add `--with matplotlib` before `python` in the CPU prefix.
 
 ```
 python qwen_cuts.py prepare configs/qwen-cuts.toml
@@ -119,24 +115,22 @@ python qwen_cuts.py evaluate configs/qwen-cuts.toml
 python qwen_cuts.py figure configs/qwen-cuts.toml
 ```
 
-Preparation and evaluation run on any machine with the CPU command under [Evaluation](#evaluation); the figure also needs `--with matplotlib`. Scoring needs a GPU and uses plain `transformers` in half precision, as in generation. Preparation checks the input against the checksum of the original run.
+To replay, copy `cut_answers.jsonl` from the original 17 December run (Minerva job 325425, predating this script) to `outputs/qwen-cuts/results/`. Replay verifies the checksum and every cut position. The report goes to `outputs/qwen-cuts/report/results.json` and the figure to `outputs/qwen-cuts/figure/cut_answers.pdf`.
 
-The results in the report come from the original run of 17 December (Minerva job 325425), made before this script was in the repository. To replay it, put its `cut_answers.jsonl` under `outputs/qwen-cuts/results/` and skip scoring. Replay checks the file's checksum and that every cut is at the position this script computes. New runs save both configs, the input checksum and the commit.
+Shares are over answers. A change counts as clear when the leading option beats the runner-up by more than 0.5 in probability at both adjacent cuts. Within each question, compare correctness with confidence at each cut and with the number of consecutive cuts matching the sampled final answer, counting backwards from the full trace.
 
-The report goes to `outputs/qwen-cuts/report/results.json` and the figure to `outputs/qwen-cuts/figure/cut_answers.pdf`. Shares are over answers, with intervals from 10,000 resamples of questions. An answer's final option is the option it gave after its full trace. A change of the forced answer is clear when the leading option is ahead of the second by more than 0.5 in probability at both cuts around it. Two scores are compared with the answers' correctness within each question: Qwen's probability for its forced answer at each cut, and the number of cuts, counted back from the full trace, at which the forced answer is the final option. In the figure, the main wrong option of a question is the wrong option its wrong answers end on most often; answers without a readable option and questions without a readable wrong answer are left out.
+The figure highlights each question's most frequent wrong answer. It omits unreadable answers and questions without a readable wrong answer.
 
 ### Exploratory Kev comparison
 
-Use the project environment (`uv sync --frozen`) for preparation and evaluation. Use separate frozen Kev environments for scoring, at commit `799b730ac52de0933323fadb5174f7e639e52242`. The two readers share the same 645 mixed questions. Every trace reaches 200 Qwen tokens, so the early comparison covers all 3,225 traces. Preparation preserves the original 400- and 800-token fields solely to verify the archived input checksum. The full view keeps up to 8,192 Kev text tokens before adding the state marker. The replacement control adds the answer after that cap.
-
-For CPU preparation or evaluation without vLLM, use the CPU command under [Evaluation](#evaluation) with the extra tokenizer packages listed there.
+Both readers use the same 645 mixed questions (5.10). All 3,225 traces reach 200 Qwen tokens. Preparation keeps the 400- and 800-token prefixes solely to verify the archived checksum. The 8,192-token limit applies before adding Kev's state marker or the replacement answer.
 
 ```
 .venv/bin/python kev_parts.py prepare configs/kev-parts.toml
 .venv/bin/python commit.py
 ```
 
-For a fresh run, point `KEV_DIR` at a clean checkout of the pinned Kev revision and run `uv sync --frozen --no-dev` there. From this project root on Linux, run the small reader on an L4 in the plain environment. The original jobs divided the views across workers. Here each reader runs them in sequence.
+For fresh scoring runs, use separate frozen Kev environments at commit `799b730ac52de0933323fadb5174f7e639e52242`. Set `KEV_DIR` to each clean checkout and run `uv sync --frozen --no-dev` there. The original jobs split views across workers. Here each reader scores them in sequence. Run Kev-0.8B from the project root on an L4 in the plain environment.
 
 ```
 export KEV_DEVICE_PROBE_TIMEOUT=3600
@@ -156,11 +150,11 @@ export PYTHONPATH="$PWD/outputs/kev-parts/kernels:$KEV_DIR"
 unset PYTHONPATH
 ```
 
-Collect `kev-0.8b/` and `kev-4b/` under `outputs/kev-parts/`. To replay saved scores instead, copy these two directories from the Minerva and Colab results after preparation. Keep the per-view run metadata. Replay checks the original scores and metadata for the retained views by checksum in filename order. Run `.venv/bin/python evaluate_kev_parts.py configs/kev-parts.toml` to write `report/results.json`. Use a fresh output directory for each run.
+Collect `kev-0.8b/` and `kev-4b/` under `outputs/kev-parts/`. To replay, copy both directories from Minerva and Colab with their per-view metadata. Replay verifies the combined checksum of retained scores and metadata in filename order. Run `.venv/bin/python evaluate_kev_parts.py configs/kev-parts.toml` to write `outputs/kev-parts/report/results.json`.
 
-Within-question AUROC and paired differences use 10,000 question resamples on eligible comparisons. The length reference uses total Qwen output tokens, including future tokens. The middle cut removes roughly as much text as the ending cut, using sentence boundaries. We count unchanged traces.
+Within-question AUROC and paired differences use eligible questions. The length baseline counts all Qwen output tokens, including future tokens. The middle cut uses sentence boundaries to match the ending cut's length approximately. We count unchanged traces.
 
-Both readers see the question and options with either Qwen's answer (`question_answer`) or its reasoning (`question_trace`). We report the paired difference in within-question AUROC. Each reader also answers each question independently once. Its accuracy (`own_accuracy`) uses the most probable option, with ties going to the first option in config order.
+Both readers see the question and options with either Qwen's answer (`question_answer`) or its reasoning (`question_trace`). We report the paired difference in within-question AUROC. For `own_accuracy`, each reader answers once per question, choosing the most probable option and breaking ties in config order.
 
 The wrong-choice analysis compares traces with different readable wrong answers and a strict Kev-4B preference from the question and options alone. It compares full-trace scores against the shorter-trace rule, averaging within each question with half credit for ties. This measures association. It cannot identify the reader’s reasoning process or isolate model size from numerical precision and kernels.
 
@@ -168,4 +162,4 @@ The wrong-choice analysis compares traces with different readable wrong answers 
 
 Run the synthetic tests with `python -m unittest` on Python 3.12.
 
-Coding assistants are used in this project; every change is reviewed and committed by one of us.
+Coding assistants are used in this project. Every change is reviewed and committed by one of us.
