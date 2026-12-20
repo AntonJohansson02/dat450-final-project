@@ -45,6 +45,24 @@ Only scoring requires a GPU. To replay the archived predictions instead, put the
 
 Each probe appends the answer cue and reads one token, choosing the highest probability among A–D. Ties go to the first option in config order. Zero tokens uses a shared empty thinking block, so this differs from sampled thinking-off accuracy. For a trace that has already ended, budget accuracy uses its full forced choice. At the same token budget, short traces may be complete while long ones have barely started, so accuracy also reflects the distribution of trace lengths. Confidence uses the maximum probability normalized over A–D, only on traces still thinking at that budget. Its within-question AUROC uses eventual sampled correctness and 10,000 resamples of eligible questions. The full probe includes all traces, even those cut off. The agreement check excludes unreadable sampled answers, which still count as wrong for correctness.
 
+## Forced answers at each tenth of the thinking
+
+An exploratory analysis on the 645 mixed MedQA validation questions (3.9). Each trace is cut after 0, 10, …, 100% of its thinking tokens, moved back to the last sentence end. The thinking is closed, `Answer:` is written, and Qwen's log probabilities for A–D at the next token are read, one forward pass per cut and nothing sampled. The option with the highest probability is the forced answer.
+
+```
+python qwen_cuts.py prepare configs/qwen-cuts.toml
+python commit.py
+sbatch --gres=gpu:L40s:1 --time=02:00:00 minerva-kev.sh qwen_cuts.py score configs/qwen-cuts.toml
+python qwen_cuts.py evaluate configs/qwen-cuts.toml
+python qwen_cuts.py figure configs/qwen-cuts.toml
+```
+
+Preparation and evaluation run on any machine with the CPU command under Evaluating; the figure also needs `--with matplotlib`. Scoring needs a GPU and uses plain `transformers` in half precision, as in generation. Preparation checks the input against the checksum of the original run.
+
+The results in the report come from the original run of 17 December (Minerva job 325425), made before this script was in the repository. To replay it, put its `cut_answers.jsonl` under `outputs/qwen-cuts/results/` and skip scoring. Replay checks the file's checksum and that every cut is at the position this script computes. New runs save both configs, the input checksum and the commit.
+
+The report goes to `outputs/qwen-cuts/report/results.json` and the figure to `outputs/qwen-cuts/figure/cut_answers.pdf`. Shares are over answers, with intervals from 10,000 resamples of questions. An answer's final option is the option it gave after its full trace. A change of the forced answer is clear when the leading option is ahead of the second by more than 0.5 in probability at both cuts around it. Two scores are compared with the answers' correctness within each question: Qwen's probability for its forced answer at each cut, and the number of cuts, counted back from the full trace, at which the forced answer is the final option. In the figure, the main wrong option of a question is the wrong option its wrong answers end on most often; answers without a readable option and questions without a readable wrong answer are left out.
+
 ## Evaluating
 
 Run `python evaluate.py configs/evaluate-validation.toml` in the project environment, or use this CPU-only command without installing vLLM.
