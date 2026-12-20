@@ -77,6 +77,8 @@ def build_state(condition: str, trace: dict, settings: dict) -> str:
         return without_middle(text, len(text) - start)
     if condition == "question_answer":
         return question_text(trace) + "\n\n" + answer_text(trace)
+    if condition == "question_trace":
+        return question_text(trace) + "\n\nReasoning:\n" + text
     if condition == "knowledge":
         return "Question:\n" + trace["question"]
     if condition.startswith("first_"):
@@ -157,10 +159,8 @@ def read_inputs(config: dict, files: dict[str, bytes]) -> list[dict]:
     return validation.read_inputs(root / "traces.jsonl", config["trace_sha256"], config["questions"] * config["samples"])
 
 
-def views(reader: str, config: dict) -> list[str]:
-    if reader == "kev-4b":
-        return ["knowledge", *config["conditions"]]
-    return config["conditions"]
+def views(config: dict) -> list[str]:
+    return ["knowledge", *config["conditions"]]
 
 
 def view_rows(name: str, rows: list[dict]) -> list[dict]:
@@ -278,7 +278,7 @@ def main() -> None:
         "kernels": kernels,
     }
     validation.save_config(output, files, code_commit)
-    conditions = views(args.step, config)
+    conditions = views(config)
     if args.check:
         rows = rows[:config["check"]["questions"] * config["samples"]]
         conditions = config["check"]["conditions"]
