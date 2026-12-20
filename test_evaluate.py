@@ -476,7 +476,7 @@ class ConfigTests(unittest.TestCase):
             split_path = Path(folder) / "split.toml"
             split_path.write_text("split_seed = 0\n", encoding="utf-8")
             step_path = Path(folder) / "step.toml"
-            step_path.write_text(f'split_config = "{split_path}"\nconfidence = 0.95\n', encoding="utf-8")
+            step_path.write_text(f'split_config = "{split_path.as_posix()}"\nconfidence = 0.95\n', encoding="utf-8")
             config, files = evaluate.read_config(step_path)
         self.assertEqual(config["split_seed"], 0)
         self.assertEqual(config["confidence"], 0.95)
@@ -487,6 +487,6 @@ class ConfigTests(unittest.TestCase):
             split_path = Path(folder) / "split.toml"
             split_path.write_text("split_seed = 0\n", encoding="utf-8")
             step_path = Path(folder) / "step.toml"
-            step_path.write_text(f'split_config = "{split_path}"\nsplit_seed = 1\n', encoding="utf-8")
-            with self.assertRaises(ValueError):
+            step_path.write_text(f'split_config = "{split_path.as_posix()}"\nsplit_seed = 1\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Settings in both config files"):
                 evaluate.read_config(step_path)
