@@ -46,11 +46,32 @@ def ratio(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
     return np.divide(numerator, denominator, where=denominator > 0, out=result)
 
 
+def answer_logprobs(row: dict) -> list[float] | None:
+    # Qwen names its answer at the output token with the most probability on the options.
+    table = row["option_logprobs"]
+    return max(table, key=np.logaddexp.reduce) if table else None
+
+
+def gold_ranks(off: list[dict], run: dict) -> np.ndarray:
+    letters = run["option_letters"]
+    samples = run["samples_per_question"]
+    ranks = []
+    for start in range(0, len(off), samples):
+        rows = [row["answer_logprobs"] for row in off[start : start + samples] if row["answer_logprobs"] is not None]
+        if not rows:
+            raise ValueError(f"No option probabilities without thinking for question {off[start]['question_index']}")
+        # Ties go to the earlier option in config order.
+        order = np.argsort(-np.exp(rows).mean(axis=0), kind="stable").tolist()
+        ranks.append(order.index(letters.index(off[start]["gold"])))
+    return np.array(ranks)
+
+
 def thinking_comparison(on: list[dict], off: list[dict], run: dict, config: dict) -> dict:
     count = run["question_count"]
     samples = run["samples_per_question"]
     draws = question_draws(count, config)
     correct = {}
+    same = {}
     accuracy = {}
     parsed_accuracy = {}
     result = {"questions": count}
@@ -63,11 +84,9 @@ def thinking_comparison(on: list[dict], off: list[dict], run: dict, config: dict
         total_right = correct[mode][draws].sum(axis=1)
         accuracy[mode] = total_right / len(records)
         parsed_accuracy[mode] = ratio(total_right, readable[draws].sum(axis=1))
-        same_answer = 0
-        for start in range(0, len(answers), samples):
-            question_answers = answers[start : start + samples]
-            if None not in question_answers and len(set(question_answers)) == 1:
-                same_answer += 1
+        groups = [answers[start : start + samples] for start in range(0, len(answers), samples)]
+        same[mode] = np.array([None not in group and len(set(group)) == 1 for group in groups])
+        mixed = (correct[mode] > 0) & (correct[mode] < samples)
         by_correct = np.bincount(correct[mode], minlength=samples + 1).tolist()
         result[mode] = {
             "traces": len(records),
@@ -76,7 +95,9 @@ def thinking_comparison(on: list[dict], off: list[dict], run: dict, config: dict
             "mean_output_tokens": sum(row["output_tokens"] for row in records) / len(records),
             "accuracy": interval(accuracy[mode], config["confidence"]),
             "parsed_accuracy": interval(parsed_accuracy[mode], config["confidence"]),
-            "same_answer": same_answer,
+            "same_answer": int(same[mode].sum()),
+            "same_answer_share": interval(same[mode][draws].mean(axis=1), config["confidence"]),
+            "mixed_share": interval(mixed[draws].mean(axis=1), config["confidence"]),
             "questions_by_correct_answers": by_correct,
             "mixed": sum(by_correct[1:-1]),
             "any_right": sum(by_correct[1:]),
@@ -96,6 +117,20 @@ def thinking_comparison(on: list[dict], off: list[dict], run: dict, config: dict
     result["parsed_difference"] = interval(
         parsed_accuracy["thinking"] - parsed_accuracy["no_thinking"], config["confidence"]
     )
+    result["gained"] = interval(np.maximum(change, 0)[draws].sum(axis=1) / len(on), config["confidence"])
+    result["lost"] = interval(np.maximum(-change, 0)[draws].sum(axis=1) / len(on), config["confidence"])
+    same_change = same["thinking"].astype(int) - same["no_thinking"]
+    result["same_answer_difference"] = interval(same_change[draws].mean(axis=1), config["confidence"])
+    ranks = gold_ranks(off, run)
+    result["by_rank_without_thinking"] = []
+    for rank in range(len(run["option_letters"])):
+        cell = ranks == rank
+        answers = samples * cell[draws].sum(axis=1)
+        accuracies = {
+            mode: interval(ratio((correct[mode] * cell)[draws].sum(axis=1), answers), config["confidence"])
+            for mode in correct
+        }
+        result["by_rank_without_thinking"].append({"questions": int(cell.sum()), **accuracies})
     return result
 
 
@@ -258,6 +293,7 @@ def read_traces(config: dict, name: str, thinking: bool, scored: set[int]) -> tu
         for row, score in zip(selected, baselines.mean_logprob_scores(selected), strict=True):
             row["mean_logprob"] = score
         for row in chunk:
+            row["answer_logprobs"] = answer_logprobs(row)
             del row["output_token_ids"], row["output_logprobs"], row["option_logprobs"]
         records.extend(chunk)
     records.sort(key=trace_key)
@@ -406,6 +442,14 @@ def print_summary(results: dict, evaluated_questions: str) -> None:
         any_right = mode["any_right"] / thinking["questions"]
         print(f"{name:20} same answer every time {same_answer:.1%}, mixed {mixed:.1%}, any right {any_right:.1%}")
         print(f"{name:20} mean output tokens {mode['mean_output_tokens']:.0f}")
+        print(f"{name:20} same answer {display(mode['same_answer_share'])}, mixed {display(mode['mixed_share'])}")
+    print(f"Same answer, change  {display(thinking['same_answer_difference'])}")
+    print(f"Gained {display(thinking['gained'])}, lost {display(thinking['lost'])}")
+    for rank, cell in enumerate(thinking["by_rank_without_thinking"], start=1):
+        print(
+            f"Correct option ranked {rank} without thinking, {cell['questions']} questions: "
+            f"no_thinking {display(cell['no_thinking'])}, thinking {display(cell['thinking'])}"
+        )
     without = thinking["no_thinking"]["questions_by_correct_answers"]
     print(
         f"With thinking, {thinking['all_wrong_to_some_right']} of {without[0]} all-wrong questions get a right answer "
