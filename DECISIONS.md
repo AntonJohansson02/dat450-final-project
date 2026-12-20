@@ -63,6 +63,9 @@ One or two sentences per decision; how it is implemented belongs in the code.
    8. On MedQA validation, force Qwen to pick an option at fixed thinking budgets and after the full trace. Measure accuracy at each budget and how well confidence ranks eventual correctness among traces still running.
       - Status: decided
       - Basis: fixed budgets are available during generation. Forcing a choice probes the saved prefix and differs from sampling with thinking disabled.
+   9. On the mixed MedQA validation questions, force Qwen to pick an option after each tenth of its thinking, cut at a sentence end, and follow each answer through its cuts: whether the forced answer changes, and from which cut it stays on the answer's final option. The figure is drawn with matplotlib.
+      - Status: decided
+      - Basis: tenths put traces of different length at the same relative point, so the cuts show where in a trace an answer reaches its final option (early answering, Lanham et al., 2023). Exploratory, decided after the main design.
 
 4. Labels
    1. A trace is correct when its final answer is the gold option.

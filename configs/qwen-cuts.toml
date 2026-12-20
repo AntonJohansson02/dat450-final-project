@@ -1,0 +1,30 @@
+split_config = "configs/medqa-split.toml"
+output_dir = "outputs/qwen-cuts"
+opening = "<think>\n"
+closing = "</think>"
+answer = "\n\nAnswer:"
+fractions = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+sentence_ends = [".", "?", "!", "Ċ"]
+clear_margin = 0.5
+traces_per_block = 50
+token_budget = 40000
+attention_budget = 300000000
+questions = 645
+samples = 5
+option_letters = ["A", "B", "C", "D"]
+archive_sha256 = "f26ae24e93871f2cab03a9e927f0d8aaa0c827f09bc587274f4ccabeeef44ea2"
+inputs_sha256 = "0d4d60727ba495a0ea6be132e4850a2336c968dd988dcb2742c3bcbfdc6311e6"
+
+bootstrap_seed = 0
+bootstrap_draws = 10000
+confidence = 0.95
+
+[model]
+model = "Qwen/Qwen3-1.7B"
+revision = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+dtype = "float16"
+
+[figure]
+size = [3.15, 2.5]
+colors = ["#1F3A5F", "#8A939E", "#D9DEE4"]
+fonts = ["Times New Roman", "Times", "DejaVu Serif"]
